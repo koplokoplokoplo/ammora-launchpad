@@ -1,0 +1,35 @@
+{
+  "sdkVersion": "0.3.9",
+  "chainId": 91342,
+  "firstLaunch": {
+    "name": "Giverun",
+    "symbol": "GVR",
+    "token": "0xE6fBc373674B94937B376B5E4AC1CbB813dA0eDD",
+    "curve": "0x66F8f6FEdDECd740aAa43264A9aB907b898Ebce1",
+    "configId": "78",
+    "wrapTxHash": "0xdaed1b7fa3a2e5f96a3c48e66658dceb11b05dcfd61440116c51a117eedde372",
+    "approvalTxHash": "0x08f324329d3bfc5a224ca2dce40230ccc40d21c6b5c7defc05695cb0500285ba",
+    "launchTxHash": "0x249834ffe472f16df0e02fc63d99d478393f9c67cfd2e640d6c7fc4d688d4054",
+    "canonicalPool": "0x5f0e487C420C45A46063a474D56DBb4e3662d35a",
+    "explorerToken": "https://sepolia-explorer.giwa.io/address/0xE6fBc373674B94937B376B5E4AC1CbB813dA0eDD",
+    "explorerLaunchTx": "https://sepolia-explorer.giwa.io/tx/0x249834ffe472f16df0e02fc63d99d478393f9c67cfd2e640d6c7fc4d688d4054",
+    "note": "Curve has since graduated (status 3) to the canonical pool above."
+  },
+  "testLaunch": {
+    "name": "Giverun Test",
+    "symbol": "GVT",
+    "token": "0xABe75B863B3710cF504f04Eac8FfDc80889dAd12",
+    "curve": "0xFE358Be6E38836DF00053A6FC1559A695f310fEd",
+    "configId": "120",
+    "launchTxHash": "0xe53a2dca88b9a1760c999c4e1187bbadb67f3e107e409a765a9d66501b14da47",
+    "buyApprovalTxHash": "0x8ac1026925453bbebeaa96ff091fe98e2c0eaddf8f2f83fbf6c32b4580404177",
+    "buyTxHash": "0x712e24645396f2d845e7766d7eaad22ec07bcbb5699e6afb6c77d374608878db",
+    "firstBuyWeth": "0.0001",
+    "testBuyWeth": "0.00001",
+    "testBuyOutRaw": "2828445419927",
+    "agentGvtBalanceRaw": "28285114237219",
+    "explorerToken": "https://sepolia-explorer.giwa.io/address/0xABe75B863B3710cF504f04Eac8FfDc80889dAd12",
+    "explorerLaunchTx": "https://sepolia-explorer.giwa.io/tx/0xe53a2dca88b9a1760c999c4e1187bbadb67f3e107e409a765a9d66501b14da47",
+    "explorerBuyTx": "https://sepolia-explorer.giwa.io/tx/0x712e24645396f2d845e7766d7eaad22ec07bcbb5699e6afb6c77d374608878db"
+  }
+}

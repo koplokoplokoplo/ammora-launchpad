@@ -1,0 +1,689 @@
+/**
+ * Giverun Launchpad — Ammora SDK helpers (GIWA Sepolia, chain 91342).
+ *
+ * All addresses come from the SDK's built-in deployment catalog
+ * (giwaSepoliaAutoRouteDeployment, slot v4-auto-route-20260917) — nothing
+ * is hardcoded except the RPC/explorer URLs and the quarantined Config 6.
+ *
+ * Key facts (verified against SDK 0.3.9 + the live deployment):
+ * - Launch = planExistingConfigAtomicFirstBuy via AmmoraPortableLifecyclePlanner.
+ * - The atomic first buy settles in WETH, never native ETH. Native ETH pays
+ *   gas + the pool creation fee only. The planner never wraps automatically.
+ * - Trading that works today is WETH / erc20 via AmmoraSwapClient (model dbc).
+ *   The native-ETH route is registry-blocked for this factory.
+ * - Config 6 is quarantined (can sell all base inventory yet fail migration).
+ *   Never use it. Qualified configs: enabled AND migrationBaseThreshold == 0
+ *   AND id != 6 AND quoteToken == WETH.
+ */
+import {
+  AmmoraPortableLifecyclePlanner,
+  AmmoraSwapClient,
+  AmmoraV4LaunchCurveClient,
+  ammoraLaunchConfigRegistryV4Abi,
+  ammoraLaunchFactoryV4Abi,
+  giwaSepoliaAtomicLaunchDeployment,
+  giwaSepoliaAtomicLaunchTargets,
+  giwaSepoliaAutoRouteDeployment,
+  giwaSepoliaAutoRoutePoolProfiles,
+  verifyAmmoraPortableDeploymentAtBlock,
+} from '@ammora-protocol/sdk'
+import type { Address, Hex, PublicClient, WalletClient } from 'viem'
+import {
+  createPublicClient,
+  defineChain,
+  erc20Abi,
+  fallback,
+  formatEther,
+  http,
+  parseAbiItem,
+  parseEventLogs,
+} from 'viem'
+
+export const CHAIN_ID = 91342
+export const DEPLOYMENT = giwaSepoliaAutoRouteDeployment
+export const FACTORY = DEPLOYMENT.contracts.launch.factory as Address
+export const REGISTRY = DEPLOYMENT.contracts.launch.configRegistry as Address
+export const WETH = DEPLOYMENT.contracts.tokens.wrappedNative as Address
+export const EXPLORER = 'https://sepolia-explorer.giwa.io'
+export const START_BLOCK = DEPLOYMENT.startBlock as bigint
+export const QUARANTINED_CONFIG_ID = 6n
+/** Core addresses the V4 curve client needs for provenance checks. */
+export const CORE = {
+  launchFactory:
+    giwaSepoliaAtomicLaunchDeployment.contracts.launchFactory as Address,
+  feePolicy: giwaSepoliaAtomicLaunchDeployment.contracts.feePolicy as Address,
+}
+
+export const giwaSepolia = defineChain({
+  id: CHAIN_ID,
+  name: 'GIWA Sepolia',
+  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  rpcUrls: {
+    default: {
+      http: [
+        'https://sepolia-rpc-flashblocks.giwa.io',
+        'https://sepolia-rpc.giwa.io',
+      ],
+    },
+  },
+  blockExplorers: {
+    default: { name: 'GIWA Explorer', url: EXPLORER },
+  },
+  contracts: {
+    multicall3: {
+      address: '0xcA11bde05977b3631167028862bE2a173976CA11',
+    },
+  },
+  testnet: true,
+})
+
+let publicClientSingleton: PublicClient | null = null
+export function getPublicClient(): PublicClient {
+  if (!publicClientSingleton) {
+    publicClientSingleton = createPublicClient({
+      chain: giwaSepolia,
+      transport: fallback(
+        [
+          http('https://sepolia-rpc-flashblocks.giwa.io', {
+            timeout: 60_000,
+            retryCount: 3,
+            retryDelay: 1200,
+          }),
+          http('https://sepolia-rpc.giwa.io', {
+            timeout: 60_000,
+            retryCount: 3,
+            retryDelay: 1200,
+          }),
+        ],
+        { rank: true },
+      ),
+    })
+  }
+  return publicClientSingleton
+}
+
+let swapClientSingleton: AmmoraSwapClient | null = null
+export async function getSwapClient(): Promise<AmmoraSwapClient> {
+  if (!swapClientSingleton) {
+    swapClientSingleton = await AmmoraSwapClient.create(getPublicClient(), {
+      deploymentCatalog: { [CHAIN_ID]: DEPLOYMENT },
+      factoryProfiles: giwaSepoliaAutoRoutePoolProfiles,
+    })
+  }
+  return swapClientSingleton
+}
+
+export function explorerTx(hash: string): string {
+  return `${EXPLORER}/tx/${hash}`
+}
+export function explorerAddress(address: string): string {
+  return `${EXPLORER}/address/${address}`
+}
+
+export function formatWeth(raw: bigint): string {
+  return formatEther(raw)
+}
+
+/* ------------------------------------------------------------------ */
+/* Configs                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface QualifiedConfig {
+  id: bigint
+  hash: Hex
+  totalSupply: bigint
+  tokenDecimals: number
+  poolCreationFee: bigint
+  migrationQuoteThreshold: bigint
+}
+
+export async function listQualifiedConfigs(
+  client: PublicClient = getPublicClient(),
+): Promise<QualifiedConfig[]> {
+  const nextId = (await client.readContract({
+    address: REGISTRY,
+    abi: ammoraLaunchConfigRegistryV4Abi,
+    functionName: 'nextConfigId',
+  })) as bigint
+
+  const ids: bigint[] = []
+  for (let i = 1n; i < nextId; i++) ids.push(i)
+
+  const qualified: QualifiedConfig[] = []
+  // Batch reads in groups of 8 (keeps RPC load low).
+  for (let start = 0; start < ids.length; start += 8) {
+    const batch = ids.slice(start, start + 8)
+    const results = (await client.multicall({
+      contracts: batch.flatMap((id) => [
+        {
+          address: REGISTRY,
+          abi: ammoraLaunchConfigRegistryV4Abi,
+          functionName: 'enabled',
+          args: [id],
+        },
+        {
+          address: REGISTRY,
+          abi: ammoraLaunchConfigRegistryV4Abi,
+          functionName: 'configHash',
+          args: [id],
+        },
+        {
+          address: REGISTRY,
+          abi: ammoraLaunchConfigRegistryV4Abi,
+          functionName: 'get',
+          args: [id],
+        },
+      ]),
+    })) as Array<{ status: 'success' | 'failure'; result?: unknown }>
+    for (let j = 0; j < batch.length; j++) {
+      const id = batch[j]
+      const enabled = results[j * 3]
+      const hash = results[j * 3 + 1]
+      const cfg = results[j * 3 + 2]
+      if (
+        enabled.status !== 'success' ||
+        hash.status !== 'success' ||
+        cfg.status !== 'success' ||
+        enabled.result !== true
+      ) {
+        continue
+      }
+      const c = cfg.result as {
+        quoteToken: Address
+        poolCreationFee: bigint
+        totalSupply: bigint
+        tokenDecimals: number
+        migrationQuoteThreshold: bigint
+        migrationBaseThreshold: bigint
+      }
+      if (id === QUARANTINED_CONFIG_ID) continue
+      if (c.migrationBaseThreshold !== 0n) continue
+      if (c.quoteToken.toLowerCase() !== WETH.toLowerCase()) continue
+      qualified.push({
+        id,
+        hash: hash.result as Hex,
+        totalSupply: c.totalSupply,
+        tokenDecimals: c.tokenDecimals,
+        poolCreationFee: c.poolCreationFee,
+        migrationQuoteThreshold: c.migrationQuoteThreshold,
+      })
+    }
+  }
+  return qualified.sort((a, b) => (a.id < b.id ? -1 : 1))
+}
+
+/** Pick the qualified config for a launch.
+ *  Prefer configs whose migration threshold is at least 10x the first buy
+ *  (so the token does not graduate on the first trade — Config 78's 0.0005
+ *  WETH threshold graduated the GVR token within minutes), then the total
+ *  supply closest to the requested supply on a log10 scale; ties break
+ *  toward the highest threshold, then the lowest id. Defaults to the
+ *  highest-threshold config when no supply is requested. */
+export function pickConfig(
+  qualified: QualifiedConfig[],
+  requestedSupply?: bigint,
+  firstBuyRaw?: bigint,
+): QualifiedConfig | null {
+  if (qualified.length === 0) return null
+  const minThreshold = (firstBuyRaw ?? 0n) * 10n
+  const roomy = qualified.filter(
+    (c) => c.migrationQuoteThreshold >= minThreshold,
+  )
+  const pool = roomy.length > 0 ? roomy : qualified
+  if (!requestedSupply) {
+    return [...pool].sort(
+      (a, b) =>
+        Number(b.migrationQuoteThreshold - a.migrationQuoteThreshold) ||
+        Number(a.id - b.id),
+    )[0]
+  }
+  const target = Math.log10(Number(requestedSupply))
+  let best = pool[0]
+  let bestDist = Math.abs(Math.log10(Number(best.totalSupply)) - target)
+  for (const c of pool) {
+    const d = Math.abs(Math.log10(Number(c.totalSupply)) - target)
+    if (
+      d < bestDist ||
+      (d === bestDist &&
+        c.migrationQuoteThreshold > best.migrationQuoteThreshold)
+    ) {
+      best = c
+      bestDist = d
+    }
+  }
+  return best
+}
+
+/* ------------------------------------------------------------------ */
+/* Balances + WETH wrap                                               */
+/* ------------------------------------------------------------------ */
+
+export async function getEthBalance(
+  account: Address,
+  client: PublicClient = getPublicClient(),
+): Promise<bigint> {
+  return client.getBalance({ address: account })
+}
+
+export async function getWethBalance(
+  account: Address,
+  client: PublicClient = getPublicClient(),
+): Promise<bigint> {
+  return (await client.readContract({
+    address: WETH,
+    abi: erc20Abi,
+    functionName: 'balanceOf',
+    args: [account],
+  })) as bigint
+}
+
+/** WETH deposit() calldata — wraps native ETH into WETH. */
+export function wrapEthTx(amountWei: bigint): {
+  to: Address
+  data: Hex
+  value: bigint
+} {
+  return { to: WETH, data: '0xd0e30db0', value: amountWei }
+}
+
+/* ------------------------------------------------------------------ */
+/* Launch                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface LaunchParams {
+  account: Address
+  config: QualifiedConfig
+  name: string
+  symbol: string
+  description: string
+  firstBuyWethRaw: bigint
+}
+
+export type LaunchPlan = Awaited<
+  ReturnType<
+    AmmoraPortableLifecyclePlanner['planExistingConfigAtomicFirstBuy']
+  >
+>
+
+export async function planLaunch(
+  params: LaunchParams,
+  client: PublicClient = getPublicClient(),
+): Promise<LaunchPlan> {
+  const block = await client.getBlock()
+  const context = await verifyAmmoraPortableDeploymentAtBlock(
+    client,
+    giwaSepoliaAtomicLaunchDeployment,
+    block.number,
+  )
+  const planner = new AmmoraPortableLifecyclePlanner(
+    context,
+    giwaSepoliaAtomicLaunchTargets,
+  )
+  const metadataURI = `data:application/json,${encodeURIComponent(
+    JSON.stringify({
+      name: params.name,
+      symbol: params.symbol,
+      description: params.description,
+    }),
+  )}`
+  let maxFee: bigint
+  try {
+    const fees = await client.estimateFeesPerGas()
+    maxFee = fees.maxFeePerGas ?? (block.baseFeePerGas ?? 1_000_000_000n) * 3n
+  } catch {
+    maxFee = (block.baseFeePerGas ?? 1_000_000_000n) * 3n
+  }
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 1800)
+  return planner.planExistingConfigAtomicFirstBuy({
+    account: params.account,
+    configId: params.config.id,
+    expectedConfigHash: params.config.hash,
+    launch: {
+      name: params.name,
+      symbol: params.symbol,
+      metadataURI,
+      creatorMetadataURI: '',
+      tokenDecimals: params.config.tokenDecimals,
+    },
+    firstBuys: [
+      {
+        includedQuoteAmountRaw: params.firstBuyWethRaw,
+        minimumBaseAmountOutRaw: 1n,
+        allowPartialFill: false,
+        recipient: params.account,
+      },
+    ],
+    deadline,
+    gas: { maxFeePerGasNativeRaw: maxFee, safetyMarginBps: 2000n },
+  })
+}
+
+async function sendPlanTransaction(
+  walletClient: WalletClient,
+  account: Address,
+  tx: { to: Address; data: Hex; value?: bigint },
+  estimatedGasUnits?: bigint,
+): Promise<Hex> {
+  const hash = await walletClient.sendTransaction({
+    account,
+    chain: giwaSepolia,
+    to: tx.to,
+    data: tx.data,
+    value: tx.value ?? 0n,
+    gas: estimatedGasUnits
+      ? (estimatedGasUnits * 130n) / 100n
+      : undefined,
+  })
+  return hash
+}
+
+export interface LaunchResult {
+  token: Address
+  curve: Address
+  configId: bigint
+  launchTxHash: Hex
+  approvalTxHash?: Hex
+}
+
+/** Full launch flow: plan -> WETH approval if required (then re-plan) ->
+ *  atomic create+first-buy tx. Returns the launched token + curve. */
+export async function executeLaunch(
+  walletClient: WalletClient,
+  params: LaunchParams,
+  onStep?: (step: string) => void,
+): Promise<LaunchResult> {
+  const client = getPublicClient()
+  onStep?.('Planning the launch…')
+  let plan = await planLaunch(params, client)
+  let approvalTxHash: Hex | undefined
+  if (plan.status === 'APPROVAL_REQUIRED') {
+    onStep?.('Approving WETH for the first-buy executor…')
+    approvalTxHash = await sendPlanTransaction(
+      walletClient,
+      params.account,
+      plan.transaction,
+      plan.estimatedGasUnits,
+    )
+    await client.waitForTransactionReceipt({ hash: approvalTxHash })
+    // The approval is on-chain, but RPC backends can serve stale allowance
+    // reads right after the receipt. Poll until it is visible, otherwise the
+    // re-plan below would wrongly demand another approval.
+    const executor = giwaSepoliaAtomicLaunchTargets.firstBuyExecutor as Address
+    const needed = plan.totalQuoteAmountRaw
+    for (let i = 0; i < 15; i++) {
+      const allowance = (await client.readContract({
+        address: WETH,
+        abi: erc20Abi,
+        functionName: 'allowance',
+        args: [params.account, executor],
+      })) as bigint
+      if (allowance >= needed) break
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+    onStep?.('Approval confirmed — re-planning the launch…')
+    plan = await planLaunch(params, client)
+    if (plan.status !== 'READY') {
+      throw new Error(
+        `Launch plan is still not ready after approval (status: ${plan.status})`,
+      )
+    }
+  }
+  // After the approval branch, TS narrows `plan` to READY; cast back to the
+  // union so the runtime re-check below still type-checks.
+  const finalPlan = plan as LaunchPlan
+  if (finalPlan.status !== 'READY') {
+    throw new Error(
+      `Unexpected launch plan status: ${finalPlan.status}`,
+    )
+  }
+  onStep?.('Sending the launch transaction…')
+  const launchTxHash = await sendPlanTransaction(
+    walletClient,
+    params.account,
+    finalPlan.transaction,
+    finalPlan.estimatedGasUnits,
+  )
+  const receipt = await client.waitForTransactionReceipt({ hash: launchTxHash })
+  // The planner's predicted token address is NOT reliable (it predicted a
+  // wrong token for the GVR launch). Resolve the real token + curve from the
+  // receipt's LaunchCreated event; fall back to the prediction if parsing
+  // fails.
+  let token = finalPlan.predictedToken
+  let curve = finalPlan.predictedCurve
+  try {
+    const events = parseEventLogs({
+      abi: ammoraLaunchFactoryV4Abi,
+      logs: receipt.logs,
+    })
+    const created = events.find((e) => e.eventName === 'LaunchCreated')
+    if (created) {
+      token = created.args.token as Address
+      curve = created.args.curve as Address
+    }
+  } catch {
+    // Keep the predicted addresses.
+  }
+  return {
+    token,
+    curve,
+    configId: params.config.id,
+    launchTxHash,
+    approvalTxHash,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Explorer — live LaunchCreated scan                                  */
+/* ------------------------------------------------------------------ */
+
+const launchCreatedEvent = parseAbiItem(
+  'event LaunchCreated(address indexed token, address indexed curve, address indexed creator, uint256 configId, bytes32 configHash, uint16 protocolVersion, string metadataURI)',
+)
+
+export interface LaunchInfo {
+  token: Address
+  curve: Address
+  creator: Address
+  configId: bigint
+  blockNumber: bigint
+  txHash: Hex
+  name: string
+  symbol: string
+  decimals: number
+  status: number // 1 = Active, 2 = ReadyToMigrate, 3 = Migrated/Graduated
+  baseReserve: bigint
+  quoteReserve: bigint
+  quoteToken: Address
+}
+
+function parseMetadataURI(
+  uri: string,
+): { name?: string; symbol?: string } | null {
+  try {
+    if (uri.startsWith('data:application/json,')) {
+      return JSON.parse(
+        decodeURIComponent(uri.slice('data:application/json,'.length)),
+      )
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+export async function fetchLaunches(
+  limit = 12,
+  client: PublicClient = getPublicClient(),
+): Promise<LaunchInfo[]> {
+  const latest = await client.getBlockNumber()
+  // Scan backwards in 9,999-block chunks (RPC caps eth_getLogs at 10,000).
+  let fromBlock = latest
+  let logs: {
+    args: {
+      token?: Address
+      curve?: Address
+      creator?: Address
+      configId?: bigint
+      metadataURI?: string
+    }
+    blockNumber: bigint
+    transactionHash: Hex
+  }[] = []
+  while (fromBlock > START_BLOCK && logs.length === 0) {
+    const toBlock = fromBlock
+    fromBlock =
+      fromBlock - 9999n > START_BLOCK ? fromBlock - 9999n : START_BLOCK
+    logs = (await client.getLogs({
+      address: FACTORY,
+      event: launchCreatedEvent,
+      fromBlock,
+      toBlock,
+    })) as unknown as typeof logs
+  }
+  const newest = logs.slice(-limit).reverse()
+  const infos: LaunchInfo[] = []
+  for (const log of newest) {
+    const token = log.args.token
+    const curve = log.args.curve
+    if (!token || !curve) continue
+    let name = ''
+    let symbol = ''
+    let decimals = 9
+    try {
+      const [n, s, d] = await Promise.all([
+        client.readContract({
+          address: token,
+          abi: erc20Abi,
+          functionName: 'name',
+        }),
+        client.readContract({
+          address: token,
+          abi: erc20Abi,
+          functionName: 'symbol',
+        }),
+        client.readContract({
+          address: token,
+          abi: erc20Abi,
+          functionName: 'decimals',
+        }),
+      ])
+      name = n as string
+      symbol = s as string
+      decimals = d as number
+    } catch {
+      const meta = log.args.metadataURI
+        ? parseMetadataURI(log.args.metadataURI)
+        : null
+      name = meta?.name ?? ''
+      symbol = meta?.symbol ?? ''
+    }
+    let status = 0
+    let baseReserve = 0n
+    let quoteReserve = 0n
+    let quoteToken = WETH
+    try {
+      const alc = new AmmoraV4LaunchCurveClient(client, curve, CORE)
+      const state = await alc.getState()
+      status = state.status
+      baseReserve = state.baseReserve
+      quoteReserve = state.quoteReserve
+      quoteToken = state.quoteToken
+    } catch {
+      // Curve unreadable — keep defaults, still list the token.
+    }
+    infos.push({
+      token,
+      curve,
+      creator: log.args.creator ?? '0x0000000000000000000000000000000000000000',
+      configId: log.args.configId ?? 0n,
+      blockNumber: log.blockNumber,
+      txHash: log.transactionHash,
+      name,
+      symbol,
+      decimals,
+      status,
+      baseReserve,
+      quoteReserve,
+      quoteToken,
+    })
+  }
+  return infos
+}
+
+export async function getCurveState(
+  curve: Address,
+  client: PublicClient = getPublicClient(),
+) {
+  const alc = new AmmoraV4LaunchCurveClient(client, curve, CORE)
+  return alc.getState()
+}
+
+/* ------------------------------------------------------------------ */
+/* Trading (WETH / erc20 — the path that works today)                  */
+/* ------------------------------------------------------------------ */
+
+export interface TradeQuote {
+  expectedOutRaw: bigint
+  minimumOutRaw: bigint
+  feeRaw: bigint
+  prepared: Awaited<
+    ReturnType<AmmoraSwapClient['prepareExactIn']>
+  >
+}
+
+export async function prepareTrade(params: {
+  curve: Address
+  tokenIn: Address
+  amountInRaw: bigint
+  payer: Address
+  slippageBps?: number
+}): Promise<TradeQuote> {
+  const swaps = await getSwapClient()
+  const prepared = await swaps.prepareExactIn({
+    model: 'dbc',
+    pool: params.curve,
+    tokenIn: params.tokenIn,
+    inputAsset: 'erc20',
+    amountIn: params.amountInRaw,
+    payer: params.payer,
+    recipient: params.payer,
+    slippageBps: params.slippageBps ?? 100,
+  })
+  return {
+    expectedOutRaw: prepared.quote.expectedAmountOut,
+    minimumOutRaw: prepared.quote.minimumAmountOut,
+    feeRaw: prepared.quote.feeAmount ?? 0n,
+    prepared,
+  }
+}
+
+export async function executeTrade(
+  walletClient: WalletClient,
+  account: Address,
+  prepared: TradeQuote['prepared'],
+  onStep?: (step: string) => void,
+): Promise<Hex> {
+  const client = getPublicClient()
+  for (const req of prepared.approvalRequirements) {
+    onStep?.(`Approving ${req.token === WETH ? 'WETH' : 'token'} for the curve…`)
+    const hash = await walletClient.writeContract({
+      account,
+      chain: giwaSepolia,
+      address: req.token,
+      abi: erc20Abi,
+      functionName: 'approve',
+      args: [req.spender, req.amount],
+    })
+    await client.waitForTransactionReceipt({ hash })
+  }
+  onStep?.('Sending the swap…')
+  const hash = await walletClient.sendTransaction({
+    account,
+    chain: giwaSepolia,
+    to: prepared.transaction.to,
+    data: prepared.transaction.data,
+    value: prepared.transaction.value ?? 0n,
+  })
+  await client.waitForTransactionReceipt({ hash })
+  return hash
+}
