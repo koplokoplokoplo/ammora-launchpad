@@ -11,7 +11,7 @@ import {
 } from '../lib/ammora'
 import type { LaunchInfo } from '../lib/ammora'
 
-function statusLabel(status: number): string {
+export function statusLabel(status: number): string {
   if (status === 1) return 'Active'
   if (status === 2) return 'Ready to migrate'
   if (status === 3) return 'Graduated'
@@ -55,7 +55,7 @@ function graduation(
   return { pct, threshold: t }
 }
 
-function formatPrice(p: bigint | null): string {
+export function formatPrice(p: bigint | null): string {
   if (p === null) return '—'
   const v = Number(formatUnits(p, 18))
   if (v === 0) return '0'
@@ -65,7 +65,7 @@ function formatPrice(p: bigint | null): string {
 }
 
 /** Format a raw WETH (18-decimal) amount for display. */
-function formatWeth(raw: bigint | null): string {
+export function formatWeth(raw: bigint | null): string {
   if (raw === null) return '—'
   const v = Number(formatUnits(raw, 18))
   if (v === 0) return '0'
@@ -75,12 +75,24 @@ function formatWeth(raw: bigint | null): string {
   return v.toPrecision(3)
 }
 
+/** The top launch, enriched with the values the hero card shows.
+ *  Computed by Explorer (it owns launches, supplies and thresholds)
+ *  and reported upward so the hero needs no extra RPC calls. */
+export type FeaturedLaunch = {
+  launch: LaunchInfo
+  price: bigint | null
+  mcap: bigint | null
+  grad: { pct: number; threshold: bigint } | null
+}
+
 export default function Explorer({
   onTrade,
   onStats,
+  onTopLaunch,
 }: {
   onTrade: (launch: LaunchInfo) => void
   onStats?: (stats: { total: number; active: number; graduated: number }) => void
+  onTopLaunch?: (featured: FeaturedLaunch | null) => void
 }) {
   const [launches, setLaunches] = useState<LaunchInfo[]>([])
   const [loading, setLoading] = useState(false)
@@ -151,6 +163,34 @@ export default function Explorer({
       graduated: launches.filter((l) => l.status === 3).length,
     })
   }, [launches, onStats])
+
+  // Report the featured launch upward (App shows it in the hero): the
+  // active launch with the highest market cap; falls back to the first
+  // active launch, then the first launch overall. Re-runs when supplies
+  // or thresholds land, so the first pass (no mcap yet) is corrected.
+  useEffect(() => {
+    if (launches.length === 0) {
+      onTopLaunch?.(null)
+      return
+    }
+    const actives = launches.filter((l) => l.status === 1)
+    const pool = actives.length > 0 ? actives : launches
+    let best = pool[0]
+    let bestMcap = mcapWei(best, supplies[best.token])
+    for (const l of pool) {
+      const m = mcapWei(l, supplies[l.token])
+      if (m !== null && (bestMcap === null || m > bestMcap)) {
+        best = l
+        bestMcap = m
+      }
+    }
+    onTopLaunch?.({
+      launch: best,
+      price: priceScaled(best),
+      mcap: bestMcap,
+      grad: graduation(best, thresholds),
+    })
+  }, [launches, supplies, thresholds, onTopLaunch])
 
   const refreshOne = async (launch: LaunchInfo) => {
     setRefreshing((r) => ({ ...r, [launch.token]: true }))

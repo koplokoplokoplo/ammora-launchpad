@@ -303,6 +303,159 @@
   color: var(--muted-2);
 }
 
+/* Two-column hero on desktop: copy left, live featured token right.
+   The old single-column hero left ~40% of the width empty. Below 900px
+   the featured card stacks under the stats, in normal flow. */
+
+.hero-copy {
+  min-width: 0;
+}
+
+.hero-featured {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent-border);
+  border-radius: 14px;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(300px, 0.92fr);
+    gap: 32px;
+    align-items: start;
+  }
+
+  .hero-featured {
+    margin-top: 4px;
+  }
+}
+
+.hero-feat-eyebrow {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.hero-feat-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hero-feat-name {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.hero-feat-symbol {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.hero-feat-badge {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.hero-feat-badge-1 {
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.hero-feat-price-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hero-feat-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.hero-feat-price {
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-feat-unit {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.hero-feat-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hero-feat-value {
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-feat-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hero-feat-progress-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.hero-feat-bar {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.hero-feat-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.hero-feat-progress-label {
+  font-size: 0.78rem;
+  color: var(--muted-2);
+}
+
+.hero-feat-buy {
+  justify-content: center;
+}
+
 /* ---------------- Cards & shared bits ---------------- */
 
 .card {

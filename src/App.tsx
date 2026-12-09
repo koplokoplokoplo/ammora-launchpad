@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import Explorer from './components/Explorer'
+import Explorer, { formatPrice, formatWeth, statusLabel } from './components/Explorer'
+import type { FeaturedLaunch } from './components/Explorer'
 import LaunchStudio from './components/LaunchStudio'
 import TradePanel from './components/TradePanel'
 import WalletBar from './components/WalletBar'
@@ -16,6 +17,14 @@ export default function App() {
     active: number
     graduated: number
   } | null>(null)
+  // Top launch (highest market cap among active), reported by Explorer —
+  // the hero shows it in the right column so the hero fills the width.
+  const [featured, setFeatured] = useState<FeaturedLaunch | null>(null)
+
+  const tradeLaunch = (launch: LaunchInfo) => {
+    setSelected(launch)
+    document.getElementById('trade')?.scrollIntoView({ behavior: 'smooth' })
+  }
 
   return (
     <div className="app">
@@ -52,57 +61,123 @@ export default function App() {
 
       <main>
         <section className="hero">
-          <p className="hero-eyebrow">Ammora · GIWA Sepolia testnet</p>
-          <h1>
-            Launch a token.
-            <br />
-            <span className="hero-grad">Ride the curve.</span>
-          </h1>
-          <p className="hero-sub">
-            Create a token on an Ammora bonding curve, buy the first chunk
-            atomically, and trade it — all on-chain, no custody, no backend.
-          </p>
-          <div className="hero-actions">
-            <a className="btn btn-primary" href="#explore">
-              Explore launches
-            </a>
-            <a className="btn btn-ghost" href="#launch">
-              Launch a token
-            </a>
+          <div className="hero-copy">
+            <p className="hero-eyebrow">Ammora · GIWA Sepolia testnet</p>
+            <h1>
+              Launch a token.
+              <br />
+              <span className="hero-grad">Ride the curve.</span>
+            </h1>
+            <p className="hero-sub">
+              Create a token on an Ammora bonding curve, buy the first chunk
+              atomically, and trade it — all on-chain, no custody, no backend.
+            </p>
+            <div className="hero-actions">
+              <a className="btn btn-primary" href="#explore">
+                Explore launches
+              </a>
+              <a className="btn btn-ghost" href="#launch">
+                Launch a token
+              </a>
+            </div>
+            <div className="stats-strip" aria-label="Live launchpad stats">
+              <div className="hero-stat">
+                <span className="hero-stat-value">
+                  {stats === null ? '—' : stats.total}
+                </span>
+                <span className="hero-stat-label">Launches</span>
+              </div>
+              <div className="hero-stat">
+                <span className="hero-stat-value">
+                  {stats === null ? '—' : stats.active}
+                </span>
+                <span className="hero-stat-label">Active</span>
+              </div>
+              <div className="hero-stat">
+                <span className="hero-stat-value">
+                  {stats === null ? '—' : stats.graduated}
+                </span>
+                <span className="hero-stat-label">Graduated</span>
+              </div>
+            </div>
+            <p className="hero-stats-note">
+              Live on-chain counts from the Ammora factory.
+            </p>
           </div>
-          <div className="stats-strip" aria-label="Live launchpad stats">
-            <div className="hero-stat">
-              <span className="hero-stat-value">
-                {stats === null ? '—' : stats.total}
-              </span>
-              <span className="hero-stat-label">Launches</span>
-            </div>
-            <div className="hero-stat">
-              <span className="hero-stat-value">
-                {stats === null ? '—' : stats.active}
-              </span>
-              <span className="hero-stat-label">Active</span>
-            </div>
-            <div className="hero-stat">
-              <span className="hero-stat-value">
-                {stats === null ? '—' : stats.graduated}
-              </span>
-              <span className="hero-stat-label">Graduated</span>
-            </div>
-          </div>
-          <p className="hero-stats-note">
-            Live on-chain counts from the Ammora factory.
-          </p>
+
+          <aside className="hero-featured" aria-label="Featured launch">
+            <p className="hero-feat-eyebrow">Featured · Live</p>
+            {featured === null ? (
+              <p className="muted">Loading live token…</p>
+            ) : (
+              <>
+                <div className="hero-feat-top">
+                  <span className="hero-feat-name">
+                    {featured.launch.name || 'Unnamed token'}
+                  </span>
+                  {featured.launch.symbol && (
+                    <span className="hero-feat-symbol">
+                      ${featured.launch.symbol}
+                    </span>
+                  )}
+                  <span
+                    className={`hero-feat-badge hero-feat-badge-${featured.launch.status}`}
+                  >
+                    {statusLabel(featured.launch.status)}
+                  </span>
+                </div>
+                <div className="hero-feat-price-block">
+                  <span className="hero-feat-label">Price</span>
+                  <span className="hero-feat-price">
+                    {formatPrice(featured.price)}{' '}
+                    <span className="hero-feat-unit">WETH</span>
+                  </span>
+                </div>
+                <div className="hero-feat-row">
+                  <span className="hero-feat-label">Market cap</span>
+                  <span className="hero-feat-value">
+                    {formatWeth(featured.mcap)} WETH
+                  </span>
+                </div>
+                {featured.grad && (
+                  <div className="hero-feat-progress">
+                    <div className="hero-feat-progress-head">
+                      <span>Graduation</span>
+                      <span>{featured.grad.pct.toFixed(1)}%</span>
+                    </div>
+                    <div className="hero-feat-bar">
+                      <div
+                        className="hero-feat-bar-fill"
+                        style={{ width: `${featured.grad.pct}%` }}
+                      />
+                    </div>
+                    <span className="hero-feat-progress-label">
+                      {formatWeth(featured.launch.quoteReserve)} /{' '}
+                      {formatWeth(featured.grad.threshold)} WETH
+                    </span>
+                  </div>
+                )}
+                <button
+                  className="btn btn-primary hero-feat-buy"
+                  onClick={() => tradeLaunch(featured.launch)}
+                  disabled={featured.launch.status !== 1}
+                  title={
+                    featured.launch.status !== 1
+                      ? 'Only active curves can be traded here'
+                      : 'Buy or sell this token'
+                  }
+                >
+                  Buy
+                </button>
+              </>
+            )}
+          </aside>
         </section>
 
         <Explorer
           onStats={setStats}
-          onTrade={(launch) => {
-            setSelected(launch)
-            document
-              .getElementById('trade')
-              ?.scrollIntoView({ behavior: 'smooth' })
-          }}
+          onTopLaunch={setFeatured}
+          onTrade={tradeLaunch}
         />
         <LaunchStudio wallet={wallet} />
         <TradePanel wallet={wallet} selected={selected} />
