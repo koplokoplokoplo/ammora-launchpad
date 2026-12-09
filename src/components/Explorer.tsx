@@ -107,23 +107,30 @@ export default function Explorer({
         nextThresholds[c.id.toString()] = c.migrationQuoteThreshold
       }
       setThresholds(nextThresholds)
-      // One totalSupply read per token; a failed read leaves that card's
-      // market cap as "—" instead of blocking the whole list.
+      // totalSupply usually already came with the multicall inside
+      // fetchLaunches; only read the ones that are missing, so the
+      // market-cap step costs nothing extra on the fast path.
       const client = getPublicClient()
-      const results = await Promise.allSettled(
-        list.map((l) =>
-          client.readContract({
-            address: l.token,
-            abi: erc20Abi,
-            functionName: 'totalSupply',
-          }),
-        ),
-      )
       const nextSupplies: Record<string, bigint | null> = {}
-      results.forEach((r, i) => {
-        nextSupplies[list[i].token] =
-          r.status === 'fulfilled' ? (r.value as bigint) : null
-      })
+      for (const l of list) {
+        if (l.totalSupply !== undefined) nextSupplies[l.token] = l.totalSupply
+      }
+      const missing = list.filter((l) => l.totalSupply === undefined)
+      if (missing.length > 0) {
+        const results = await Promise.allSettled(
+          missing.map((l) =>
+            client.readContract({
+              address: l.token,
+              abi: erc20Abi,
+              functionName: 'totalSupply',
+            }),
+          ),
+        )
+        results.forEach((r, i) => {
+          nextSupplies[missing[i].token] =
+            r.status === 'fulfilled' ? (r.value as bigint) : null
+        })
+      }
       setSupplies(nextSupplies)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load launches.')

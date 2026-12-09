@@ -21,6 +21,7 @@ import {
   AmmoraV4LaunchCurveClient,
   ammoraLaunchConfigRegistryV4Abi,
   ammoraLaunchFactoryV4Abi,
+  ammoraLaunchPoolV4Abi,
   giwaSepoliaAtomicLaunchDeployment,
   giwaSepoliaAtomicLaunchTargets,
   giwaSepoliaAutoRouteDeployment,
@@ -494,6 +495,10 @@ export interface LaunchInfo {
   baseReserve: bigint
   quoteReserve: bigint
   quoteToken: Address
+  // Populated by the multicall fast path in fetchLaunches (null =
+  // unreadable). Undefined on the slow fallback path — the Explorer
+  // then reads it itself.
+  totalSupply?: bigint | null
 }
 
 function parseMetadataURI(
@@ -541,57 +546,102 @@ export async function fetchLaunches(
     })) as unknown as typeof logs
   }
   const newest = logs.slice(-limit).reverse()
-  const infos: LaunchInfo[] = []
-  for (const log of newest) {
-    const token = log.args.token
-    const curve = log.args.curve
-    if (!token || !curve) continue
-    let name = ''
-    let symbol = ''
-    let decimals = 9
-    try {
-      const [n, s, d] = await Promise.all([
-        client.readContract({
-          address: token,
-          abi: erc20Abi,
-          functionName: 'name',
-        }),
-        client.readContract({
-          address: token,
-          abi: erc20Abi,
-          functionName: 'symbol',
-        }),
-        client.readContract({
-          address: token,
-          abi: erc20Abi,
-          functionName: 'decimals',
-        }),
-      ])
-      name = n as string
-      symbol = s as string
-      decimals = d as number
-    } catch {
+  // Fast path: ONE multicall carries every read for every launch —
+  // token name/symbol/decimals/totalSupply + curve status/baseReserve/
+  // quoteReserve/quoteToken (8 reads x 12 launches = 96 reads in a
+  // single eth_call, pinned at the scan's latest block).
+  //
+  // Why: the SDK's getState() fires 18 separate readContracts per
+  // curve (plus a getBlockNumber), so per-launch enrichment is ~22 RPC
+  // requests. At ~600ms GIWA RPC latency, sequential enrichment costs
+  // ~12s for 12 launches; 12-way parallel times out the RPC, and
+  // batches of 3 measured even slower (36s — the RPC queues concurrent
+  // load). Multicall collapses the whole enrichment to one round trip.
+  // If it fails, fall back to the slow sequential path so the Explorer
+  // still loads.
+  let infos: LaunchInfo[] | null = null
+  try {
+    infos = await fetchLaunchesMulticall(client, newest, latest)
+  } catch {
+    infos = null
+  }
+  if (!infos) {
+    infos = []
+    for (const log of newest) {
+      const info = await enrichLaunchSequential(client, log)
+      if (info) infos.push(info)
+    }
+  }
+  return infos
+}
+
+type LaunchLog = {
+  args: {
+    token?: Address
+    curve?: Address
+    creator?: Address
+    configId?: bigint
+    metadataURI?: string
+  }
+  blockNumber: bigint
+  transactionHash: Hex
+}
+
+/** One multicall for every launch's metadata + curve state + supply. */
+async function fetchLaunchesMulticall(
+  client: PublicClient,
+  newest: LaunchLog[],
+  latest: bigint,
+): Promise<LaunchInfo[]> {
+  const pairs = newest
+    .map((log) => ({ log, token: log.args.token, curve: log.args.curve }))
+    .filter(
+      (p): p is { log: LaunchLog; token: Address; curve: Address } =>
+        Boolean(p.token && p.curve),
+    )
+  if (pairs.length === 0) return []
+  const contracts = pairs.flatMap(({ token, curve }) => [
+    { address: token, abi: erc20Abi, functionName: 'name' },
+    { address: token, abi: erc20Abi, functionName: 'symbol' },
+    { address: token, abi: erc20Abi, functionName: 'decimals' },
+    { address: token, abi: erc20Abi, functionName: 'totalSupply' },
+    { address: curve, abi: ammoraLaunchPoolV4Abi, functionName: 'status' },
+    {
+      address: curve,
+      abi: ammoraLaunchPoolV4Abi,
+      functionName: 'baseReserve',
+    },
+    {
+      address: curve,
+      abi: ammoraLaunchPoolV4Abi,
+      functionName: 'quoteReserve',
+    },
+    {
+      address: curve,
+      abi: ammoraLaunchPoolV4Abi,
+      functionName: 'quoteToken',
+    },
+  ])
+  const results = (await client.multicall({
+    contracts: contracts as never,
+    blockNumber: latest,
+    allowFailure: true,
+  })) as { status: 'success' | 'failure'; result?: unknown }[]
+  return pairs.map(({ log, token, curve }, i) => {
+    const at = (k: number) => results[i * 8 + k]
+    const ok = (k: number) =>
+      at(k).status === 'success' ? at(k).result : undefined
+    let name = (ok(0) as string | undefined) ?? ''
+    let symbol = (ok(1) as string | undefined) ?? ''
+    const decimals = (ok(2) as number | undefined) ?? 9
+    if (name === '' && symbol === '') {
       const meta = log.args.metadataURI
         ? parseMetadataURI(log.args.metadataURI)
         : null
       name = meta?.name ?? ''
       symbol = meta?.symbol ?? ''
     }
-    let status = 0
-    let baseReserve = 0n
-    let quoteReserve = 0n
-    let quoteToken = WETH
-    try {
-      const alc = new AmmoraV4LaunchCurveClient(client, curve, CORE)
-      const state = await alc.getState()
-      status = state.status
-      baseReserve = state.baseReserve
-      quoteReserve = state.quoteReserve
-      quoteToken = state.quoteToken
-    } catch {
-      // Curve unreadable — keep defaults, still list the token.
-    }
-    infos.push({
+    return {
       token,
       curve,
       creator: log.args.creator ?? '0x0000000000000000000000000000000000000000',
@@ -601,13 +651,86 @@ export async function fetchLaunches(
       name,
       symbol,
       decimals,
-      status,
-      baseReserve,
-      quoteReserve,
-      quoteToken,
-    })
+      status: (ok(4) as number | undefined) ?? 0,
+      baseReserve: (ok(5) as bigint | undefined) ?? 0n,
+      quoteReserve: (ok(6) as bigint | undefined) ?? 0n,
+      quoteToken: (ok(7) as Address | undefined) ?? WETH,
+      totalSupply: (ok(3) as bigint | undefined) ?? null,
+    } satisfies LaunchInfo
+  })
+}
+
+/**
+ * Slow path: one launch at a time, same data as the multicall path.
+ * Used only when the multicall itself fails.
+ */
+async function enrichLaunchSequential(
+  client: PublicClient,
+  log: LaunchLog,
+): Promise<LaunchInfo | null> {
+  const token = log.args.token
+  const curve = log.args.curve
+  if (!token || !curve) return null
+  let name = ''
+  let symbol = ''
+  let decimals = 9
+  try {
+    const [n, s, d] = await Promise.all([
+      client.readContract({
+        address: token,
+        abi: erc20Abi,
+        functionName: 'name',
+      }),
+      client.readContract({
+        address: token,
+        abi: erc20Abi,
+        functionName: 'symbol',
+      }),
+      client.readContract({
+        address: token,
+        abi: erc20Abi,
+        functionName: 'decimals',
+      }),
+    ])
+    name = n as string
+    symbol = s as string
+    decimals = d as number
+  } catch {
+    const meta = log.args.metadataURI
+      ? parseMetadataURI(log.args.metadataURI)
+      : null
+    name = meta?.name ?? ''
+    symbol = meta?.symbol ?? ''
   }
-  return infos
+  let status = 0
+  let baseReserve = 0n
+  let quoteReserve = 0n
+  let quoteToken = WETH
+  try {
+    const alc = new AmmoraV4LaunchCurveClient(client, curve, CORE)
+    const state = await alc.getState()
+    status = state.status
+    baseReserve = state.baseReserve
+    quoteReserve = state.quoteReserve
+    quoteToken = state.quoteToken
+  } catch {
+    // Curve unreadable — keep defaults, still list the token.
+  }
+  return {
+    token,
+    curve,
+    creator: log.args.creator ?? '0x0000000000000000000000000000000000000000',
+    configId: log.args.configId ?? 0n,
+    blockNumber: log.blockNumber,
+    txHash: log.transactionHash,
+    name,
+    symbol,
+    decimals,
+    status,
+    baseReserve,
+    quoteReserve,
+    quoteToken,
+  }
 }
 
 /**

@@ -359,8 +359,10 @@
 
   .trd-trade-panel {
     grid-area: trade;
-    position: sticky;
-    top: 76px;
+    /* NOTE: no position: sticky here. The panel is taller than the
+       chart+stats rows it spans, so a sticky panel overflowed its grid
+       area and covered the Recent trades section while scrolling —
+       scrolling over it felt "stuck". It now scrolls with the page. */
   }
 
   .trd-recent {
