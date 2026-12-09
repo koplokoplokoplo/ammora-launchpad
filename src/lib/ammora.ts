@@ -583,6 +583,13 @@ export async function fetchLaunches(
 ): Promise<LaunchInfo[]> {
   const latest = await client.getBlockNumber()
   // Scan backwards in 9,999-block chunks (RPC caps eth_getLogs at 10,000).
+  // Accumulate across chunks until `limit` launches are found (or the
+  // deployment start is reached). An earlier version stopped at the
+  // first chunk containing ANY log, so older launches silently vanished
+  // from Explore (and from the hero) as soon as the newest 10k-block
+  // window slid past them — IQ / MGT / CPT disappeared from the site
+  // overnight for exactly this reason (verified live 2026-12-10 03:00
+  // WIB: 4 launches shown, 0 graduated, IQ/MGT/CPT unsearchable).
   let fromBlock = latest
   let logs: {
     args: {
@@ -595,17 +602,23 @@ export async function fetchLaunches(
     blockNumber: bigint
     transactionHash: Hex
   }[] = []
-  while (fromBlock > START_BLOCK && logs.length === 0) {
+  while (fromBlock > START_BLOCK && logs.length < limit) {
     const toBlock = fromBlock
     fromBlock =
       fromBlock - 9999n > START_BLOCK ? fromBlock - 9999n : START_BLOCK
-    logs = (await client.getLogs({
+    const chunk = (await client.getLogs({
       address: FACTORY,
       event: launchCreatedEvent,
       fromBlock,
       toBlock,
     })) as unknown as typeof logs
+    logs = [...logs, ...chunk]
   }
+  // Chunks were scanned newest-first; restore chronological order so the
+  // newest `limit` launches are taken below.
+  logs = [...logs].sort((a, b) =>
+    a.blockNumber < b.blockNumber ? -1 : a.blockNumber > b.blockNumber ? 1 : 0,
+  )
   const newest = logs.slice(-limit).reverse()
   // Fast path: ONE multicall carries every read for every launch —
   // token name/symbol/decimals/totalSupply + curve status/baseReserve/
