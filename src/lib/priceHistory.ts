@@ -111,12 +111,16 @@ function parseReceiptTrade(
     const from = lower(decoded.args.from)
     const to = lower(decoded.args.to)
     const value = decoded.args.value
+    // Zero-address legs are mints/burns, not trades: the launch tx mints
+    // the full supply to the curve (zero -> curve), which must not count
+    // as a sell leg, or the atomic first buy in the same tx is skipped
+    // as "both directions". Same guard on the WETH side.
     if (addressLower === tokenLower) {
-      if (from === curveLower) tokenOut += value
-      if (to === curveLower) tokenIn += value
+      if (from === curveLower && to !== ZERO_ADDRESS) tokenOut += value
+      if (to === curveLower && from !== ZERO_ADDRESS) tokenIn += value
     } else {
-      if (to === curveLower) wethIn += value
-      if (from === curveLower) wethOut += value
+      if (to === curveLower && from !== ZERO_ADDRESS) wethIn += value
+      if (from === curveLower && to !== ZERO_ADDRESS) wethOut += value
     }
   }
   const isBuy = tokenOut > 0n && wethIn > 0n
@@ -154,9 +158,19 @@ export async function fetchTokenTradeStats(
   const client: PublicClient = getPublicClient()
   const maxBlocks = opts?.maxBlocks ?? DEFAULT_MAX_BLOCKS
   const latest = await client.getBlockNumber()
-  const fromBlock = opts?.launchBlock ?? START_BLOCK
-  const scanEnd =
-    fromBlock + maxBlocks - 1n < latest ? fromBlock + maxBlocks - 1n : latest
+  // With a known launch block, scan the whole life of the token up to
+  // latest: capping the window at launchBlock + maxBlocks silently drops
+  // the newest trades of any token launched more than maxBlocks ago
+  // (e.g. GVR, launched 103,944 blocks before latest at the time of the
+  // fix). Without a launch block, scan the most recent maxBlocks window
+  // instead of [START_BLOCK, START_BLOCK + maxBlocks), which never
+  // contains a recent launch and returns an empty history.
+  const fromBlock =
+    opts?.launchBlock ??
+    (latest - maxBlocks + 1n > START_BLOCK
+      ? latest - maxBlocks + 1n
+      : START_BLOCK)
+  const scanEnd = latest
 
   // 1. Scan token Transfer logs in <= 9,000-block windows.
   type TokenLog = {

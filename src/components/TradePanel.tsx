@@ -6,6 +6,7 @@ import {
   executeTrade,
   explorerAddress,
   explorerTx,
+  findLaunchBlockForToken,
   getCurveState,
   getEthBalance,
   getPublicClient,
@@ -204,11 +205,16 @@ export default function TradePanel({
       if (curve === '0x0000000000000000000000000000000000000000') {
         throw new Error('No Ammora curve found for this token.')
       }
-      const [n, s, d, state] = await Promise.all([
+      const [n, s, d, state, launchBlock] = await Promise.all([
         client.readContract({ address: addr as `0x${string}`, abi: erc20Abi, functionName: 'name' }),
         client.readContract({ address: addr as `0x${string}`, abi: erc20Abi, functionName: 'symbol' }),
         client.readContract({ address: addr as `0x${string}`, abi: erc20Abi, functionName: 'decimals' }),
         getCurveState(curve, client),
+        // Without the launch block the price-history scan covers the
+        // wrong (ancient) block range and the chart shows "No trades yet"
+        // for a token that has trades. A failed lookup leaves it
+        // undefined and the stats fall back to the recent window.
+        findLaunchBlockForToken(addr as `0x${string}`).catch(() => null),
       ])
       setToken({
         token: addr as `0x${string}`,
@@ -217,6 +223,7 @@ export default function TradePanel({
         symbol: s as string,
         decimals: d as number,
         status: state.status,
+        launchBlock: launchBlock ?? undefined,
       })
       setQuote(null)
       setTxHash('')

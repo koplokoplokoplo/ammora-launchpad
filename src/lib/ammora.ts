@@ -610,6 +610,41 @@ export async function fetchLaunches(
   return infos
 }
 
+/**
+ * Find the block a token was launched in, via the factory's LaunchCreated
+ * logs, scanning backwards from latest. Recent launches are found in the
+ * first chunk or two. Capped at 300 chunks (~3M blocks) so a token that
+ * was never launched through this factory returns null instead of
+ * scanning the whole chain. Needed by the Trade tab's load-by-address
+ * path, which otherwise has no launch block and scans the wrong range.
+ */
+export async function findLaunchBlockForToken(
+  token: Address,
+): Promise<bigint | null> {
+  const client = getPublicClient()
+  const latest = await client.getBlockNumber()
+  const tokenLower = token.toLowerCase()
+  let fromBlock = latest
+  let chunks = 0
+  while (fromBlock > START_BLOCK && chunks < 300) {
+    const toBlock = fromBlock
+    fromBlock =
+      fromBlock - 9999n > START_BLOCK ? fromBlock - 9999n : START_BLOCK
+    chunks++
+    const logs = (await client.getLogs({
+      address: FACTORY,
+      event: launchCreatedEvent,
+      fromBlock,
+      toBlock,
+    })) as unknown as { args: { token?: Address }; blockNumber: bigint }[]
+    const hit = logs.find(
+      (l) => l.args.token?.toLowerCase() === tokenLower,
+    )
+    if (hit) return hit.blockNumber
+  }
+  return null
+}
+
 export async function getCurveState(
   curve: Address,
   client: PublicClient = getPublicClient(),
