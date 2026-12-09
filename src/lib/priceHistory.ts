@@ -319,6 +319,13 @@ export async function fetchTokenTradeStats(
     // Curve unreadable — spot price and progress stay null.
   }
 
+  // Graduated (migrated) curves hold no reserves, so there is no live
+  // spot price — fall back to the last trade's price, the most recent
+  // known price (the same value the chart header shows).
+  if (spotPrice === null && points.length > 0) {
+    spotPrice = points[points.length - 1].price
+  }
+
   return {
     points,
     spotPrice,
