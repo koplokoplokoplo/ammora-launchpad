@@ -207,13 +207,11 @@
   display: flex;
   gap: 8px;
   margin-top: 0;
-  overflow-x: auto;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
+  flex-wrap: wrap;
 }
 
 .trd-root .trd-stats .stat {
-  flex: 0 0 auto;
+  flex: 1 1 118px;
   min-width: 118px;
   padding: 10px 12px;
 }
@@ -367,6 +365,15 @@
 
   .trd-recent {
     grid-area: recent;
+  }
+
+  .trd-root .trd-stats .stats-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .trd-root .trd-stats .stat {
+    flex: 1 1 140px;
   }
 
   .trd-root .trd-chart-panel .chart-wrap {
