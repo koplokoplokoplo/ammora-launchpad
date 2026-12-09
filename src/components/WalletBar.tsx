@@ -7,7 +7,9 @@ import {
   getWethBalance,
 } from '../lib/ammora'
 import type { DiscoveredWallet } from '../lib/wallet'
-import { connectWallet, discoverWallets } from '../lib/wallet'
+import { addGiwaNetwork, connectWallet, discoverWallets } from '../lib/wallet'
+
+export const FAUCET_URL = 'https://faucet.giwa.io'
 
 export interface WalletState {
   address: Address
@@ -29,6 +31,10 @@ export default function WalletBar({
   const [error, setError] = useState('')
   const [eth, setEth] = useState<bigint | null>(null)
   const [weth, setWeth] = useState<bigint | null>(null)
+  // Add-network flow state (no wallet connected yet).
+  const [networkBusy, setNetworkBusy] = useState(false)
+  const [networkMsg, setNetworkMsg] = useState('')
+  const [showManualNetwork, setShowManualNetwork] = useState(false)
 
   useEffect(() => {
     if (!wallet) {
@@ -84,6 +90,39 @@ export default function WalletBar({
     }
   }
 
+  // Add GIWA Sepolia to the wallet without connecting: discover
+  // injected wallets and register the network on the first one
+  // (adding a network is not account-specific — any injected wallet
+  // will do; the user picks their wallet at connect time). With no
+  // wallet at all, show the network parameters for manual entry.
+  const addNetwork = async () => {
+    setNetworkMsg('')
+    setShowManualNetwork(false)
+    setNetworkBusy(true)
+    try {
+      const found = await discoverWallets()
+      if (found.length === 0) {
+        setShowManualNetwork(true)
+        setNetworkMsg(
+          'No wallet found in this browser — add the network manually with the details below.',
+        )
+        return
+      }
+      await addGiwaNetwork(found[0].provider)
+      setNetworkMsg(
+        `GIWA Sepolia added to ${found[0].name}. You can now connect.`,
+      )
+    } catch (e) {
+      setNetworkMsg(
+        e instanceof Error
+          ? `Could not add the network: ${e.message}`
+          : 'Could not add the network.',
+      )
+    } finally {
+      setNetworkBusy(false)
+    }
+  }
+
   return (
     <div className="wallet-bar">
       {wallet ? (
@@ -103,9 +142,28 @@ export default function WalletBar({
           </button>
         </div>
       ) : (
-        <button className="btn btn-primary" onClick={openPicker} disabled={busy}>
-          {busy ? 'Looking for wallets…' : 'Connect wallet'}
-        </button>
+        <div className="wallet-disconnected">
+          <button className="btn btn-primary" onClick={openPicker} disabled={busy}>
+            {busy ? 'Looking for wallets…' : 'Connect wallet'}
+          </button>
+          <a
+            className="btn btn-ghost"
+            href={FAUCET_URL}
+            target="_blank"
+            rel="noreferrer"
+            title="Get free GIWA Sepolia ETH for gas and first buys"
+          >
+            Get testnet ETH
+          </a>
+          <button
+            className="btn btn-ghost"
+            onClick={() => void addNetwork()}
+            disabled={networkBusy}
+            title="Register GIWA Sepolia (chain 91342) in your wallet"
+          >
+            {networkBusy ? 'Adding…' : 'Add GIWA Sepolia to wallet'}
+          </button>
+        </div>
       )}
       {showPicker && discovered.length > 0 && (
         <div className="wallet-picker">
@@ -123,6 +181,17 @@ export default function WalletBar({
         </div>
       )}
       {error && <span className="inline-error">{error}</span>}
+      {networkMsg && <span className="inline-note">{networkMsg}</span>}
+      {showManualNetwork && (
+        <div className="manual-network">
+          <strong>Add GIWA Sepolia manually</strong>
+          <div>Network name: GIWA Sepolia</div>
+          <div>Chain ID: 91342</div>
+          <div>RPC URL: https://sepolia-rpc-flashblocks.giwa.io</div>
+          <div>Currency symbol: ETH</div>
+          <div>Block explorer: https://sepolia-explorer.giwa.io</div>
+        </div>
+      )}
     </div>
   )
 }

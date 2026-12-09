@@ -221,6 +221,15 @@
   font-size: 1.05rem;
 }
 
+/* Small qualifier inside a stat label (e.g. "24h change · since first
+   trade") — same muted tone, no uppercase tracking. */
+.trd-root .trd-stats .stat-basis {
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 600;
+  color: var(--muted-2);
+}
+
 /* ---------------- Trade controls panel ---------------- */
 
 .trd-trade-panel {

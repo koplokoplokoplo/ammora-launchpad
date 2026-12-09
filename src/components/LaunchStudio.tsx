@@ -13,6 +13,7 @@ import {
 } from '../lib/ammora'
 import type { QualifiedConfig } from '../lib/ammora'
 import type { WalletState } from './WalletBar'
+import { formatInt } from '../lib/format'
 
 export default function LaunchStudio({ wallet }: { wallet: WalletState | null }) {
   const [name, setName] = useState('')
@@ -22,7 +23,11 @@ export default function LaunchStudio({ wallet }: { wallet: WalletState | null })
   const [firstBuy, setFirstBuy] = useState('0.0001')
   const [configs, setConfigs] = useState<QualifiedConfig[]>([])
   const [configsLoading, setConfigsLoading] = useState(false)
+  const [configsProgress, setConfigsProgress] = useState('')
   const [configsError, setConfigsError] = useState('')
+  // 'auto' = pick the closest config to the desired supply (previous
+  // behaviour); a config id pins that config instead.
+  const [configChoice, setConfigChoice] = useState<'auto' | string>('auto')
   const [eth, setEth] = useState<bigint | null>(null)
   const [weth, setWeth] = useState<bigint | null>(null)
   const [busy, setBusy] = useState(false)
@@ -39,7 +44,10 @@ export default function LaunchStudio({ wallet }: { wallet: WalletState | null })
   useEffect(() => {
     let cancelled = false
     setConfigsLoading(true)
-    listQualifiedConfigs()
+    setConfigsProgress('Reading registry…')
+    listQualifiedConfigs(undefined, (scanned, total) => {
+      if (!cancelled) setConfigsProgress(`Reading configs… ${scanned}/${total}`)
+    })
       .then((list) => {
         if (!cancelled) setConfigs(list)
       })
@@ -48,7 +56,10 @@ export default function LaunchStudio({ wallet }: { wallet: WalletState | null })
           setConfigsError(e instanceof Error ? e.message : 'Failed to load configs.')
       })
       .finally(() => {
-        if (!cancelled) setConfigsLoading(false)
+        if (!cancelled) {
+          setConfigsLoading(false)
+          setConfigsProgress('')
+        }
       })
     return () => {
       cancelled = true
@@ -89,10 +100,19 @@ export default function LaunchStudio({ wallet }: { wallet: WalletState | null })
     }
   }, [firstBuy])
 
-  const picked = useMemo(
+  const autoPicked = useMemo(
     () => pickConfig(configs, requestedSupplyRaw, firstBuyRaw),
     [configs, requestedSupplyRaw, firstBuyRaw],
   )
+
+  // Manual choice wins; an unknown/stale id falls back to Auto.
+  const picked =
+    configChoice === 'auto'
+      ? autoPicked
+      : (configs.find((c) => c.id.toString() === configChoice) ?? autoPicked)
+
+  const configSupply = (c: QualifiedConfig): string =>
+    formatInt(Number(c.totalSupply) / 10 ** c.tokenDecimals)
 
   const wrap = async () => {
     if (!wallet || firstBuyRaw <= 0n) return
@@ -182,7 +202,9 @@ export default function LaunchStudio({ wallet }: { wallet: WalletState | null })
     <section className="card" id="launch">
       <div className="card-head">
         <h2>Launch Studio</h2>
-        {configsLoading && <span className="muted">Loading launch configs…</span>}
+        {configsLoading && (
+          <span className="muted">{configsProgress || 'Loading launch configs…'}</span>
+        )}
       </div>
       <p className="muted">
         Create a token on an existing Ammora launch config and buy the first
@@ -192,21 +214,44 @@ export default function LaunchStudio({ wallet }: { wallet: WalletState | null })
       </p>
       {configsError && <p className="error">{configsError}</p>}
       {configs.length > 0 && (
-        <p className="muted config-line">
-          {configs.length} launch configs available. Using{' '}
-          <strong>
-            Config #{picked?.id.toString() ?? '—'}
-          </strong>{' '}
-          (total supply{' '}
-          {picked
-            ? Number(picked.totalSupply) / 10 ** picked.tokenDecimals
-            : '—'}
-          , {picked?.tokenDecimals ?? '—'} decimals, pool creation fee{' '}
-          {picked ? formatEther(picked.poolCreationFee) : '—'} ETH, graduates
-          after ~{' '}
-          {picked ? formatEther(picked.migrationQuoteThreshold) : '—'} WETH of
-          buys).
-        </p>
+        <>
+          <label className="config-picker">
+            Launch config
+            <select
+              value={configChoice}
+              onChange={(e) =>
+                setConfigChoice(e.target.value as 'auto' | string)
+              }
+              aria-label="Launch config"
+            >
+              <option value="auto">
+                Auto — closest to desired supply
+                {autoPicked ? ` (Config #${autoPicked.id.toString()})` : ''}
+              </option>
+              {configs.map((c) => (
+                <option key={c.id.toString()} value={c.id.toString()}>
+                  Config #{c.id.toString()} · supply {configSupply(c)} · graduates
+                  after ~{formatEther(c.migrationQuoteThreshold)} WETH
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted config-line">
+            {configs.length} launch configs available. Using{' '}
+            <strong>Config #{picked?.id.toString() ?? '—'}</strong>, which
+            fixes the total supply at{' '}
+            <strong>
+              {picked ? configSupply(picked) : '—'} tokens
+            </strong>{' '}
+            ({picked?.tokenDecimals ?? '—'} decimals), pool creation fee{' '}
+            {picked ? formatEther(picked.poolCreationFee) : '—'} ETH, and
+            graduation after ~{' '}
+            {picked ? formatEther(picked.migrationQuoteThreshold) : '—'} WETH
+            of buys. The &ldquo;Desired total supply&rdquo; field below only
+            picks the closest config in Auto mode — it does not change a
+            config&apos;s fixed supply.
+          </p>
+        </>
       )}
       <div className="form-grid">
         <label>
@@ -244,6 +289,9 @@ export default function LaunchStudio({ wallet }: { wallet: WalletState | null })
             inputMode="numeric"
             placeholder="2000000"
           />
+          <span className="field-hint">
+            Only used to pick the closest config in Auto mode.
+          </span>
         </label>
         <label>
           First buy (WETH)

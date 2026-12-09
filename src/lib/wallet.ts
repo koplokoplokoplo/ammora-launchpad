@@ -3,7 +3,12 @@
  * We deliberately do NOT use `window.ethereum` alone — with several wallets
  * installed, another wallet can claim it. EIP-6963 lets the user pick.
  */
-import type { Address, EIP1193Provider, WalletClient } from 'viem'
+import type {
+  Address,
+  AddEthereumChainParameter,
+  EIP1193Provider,
+  WalletClient,
+} from 'viem'
 import { createWalletClient, custom } from 'viem'
 import { CHAIN_ID, giwaSepolia } from './ammora'
 
@@ -46,6 +51,25 @@ export function discoverWallets(timeoutMs = 1200): Promise<DiscoveredWallet[]> {
 
 const CHAIN_HEX = `0x${CHAIN_ID.toString(16)}`
 
+export const GIWA_CHAIN_PARAMS: AddEthereumChainParameter = {
+  chainId: CHAIN_HEX,
+  chainName: 'GIWA Sepolia',
+  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  rpcUrls: ['https://sepolia-rpc-flashblocks.giwa.io'],
+  blockExplorerUrls: ['https://sepolia-explorer.giwa.io'],
+}
+
+/** Add GIWA Sepolia to a wallet (EIP-3085). No account access needed —
+ *  this only registers the network, so it works before connecting. */
+export async function addGiwaNetwork(
+  provider: EIP1193Provider,
+): Promise<void> {
+  await provider.request({
+    method: 'wallet_addEthereumChain',
+    params: [GIWA_CHAIN_PARAMS],
+  })
+}
+
 async function ensureGiwaChain(provider: EIP1193Provider): Promise<void> {
   try {
     await provider.request({
@@ -55,18 +79,7 @@ async function ensureGiwaChain(provider: EIP1193Provider): Promise<void> {
   } catch (err) {
     const e = err as { code?: number }
     if (e.code === 4902) {
-      await provider.request({
-        method: 'wallet_addEthereumChain',
-        params: [
-          {
-            chainId: CHAIN_HEX,
-            chainName: 'GIWA Sepolia',
-            nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-            rpcUrls: ['https://sepolia-rpc-flashblocks.giwa.io'],
-            blockExplorerUrls: ['https://sepolia-explorer.giwa.io'],
-          },
-        ],
-      })
+      await addGiwaNetwork(provider)
     } else {
       throw err
     }

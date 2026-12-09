@@ -102,6 +102,35 @@
   flex-wrap: wrap;
 }
 
+/* Disconnected state: connect + faucet + add-network, wrapping as
+   needed. The faucet and add-network buttons are the new-user path. */
+.wallet-disconnected {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inline-note {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.manual-network {
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+
+.manual-network strong {
+  color: var(--text);
+}
+
 .wallet-connected {
   display: flex;
   align-items: center;
@@ -492,9 +521,19 @@
   color: var(--accent);
 }
 
-/* Anchored sections (#explore / #launch / #trade) clear the sticky topbar. */
+/* Anchored sections (#explore / #launch / #trade) clear the sticky topbar.
+   88px only covered the single-row topbar: at ~978px (and whenever the
+   wallet bar shows an inline error) the topbar wraps to two rows
+   (~130px) and the section title slid underneath it. 144px covers two
+   rows; small screens get more (the nav drops to its own row). */
 main section[id] {
-  scroll-margin-top: 88px;
+  scroll-margin-top: 144px;
+}
+
+@media (max-width: 560px) {
+  main section[id] {
+    scroll-margin-top: 176px;
+  }
 }
 
 .muted {
@@ -540,6 +579,36 @@ main section[id] {
 
 .config-line strong {
   color: var(--text);
+}
+
+/* Config dropdown above the form: same label/input treatment as
+   .form-grid, full width. */
+.config-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.config-picker select {
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--muted-2);
 }
 
 /* ---------------- Buttons ---------------- */

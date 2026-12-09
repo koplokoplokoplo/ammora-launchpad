@@ -1,28 +1,18 @@
 import { formatUnits } from 'viem'
 import { explorerTx } from '../lib/ammora'
 import { useTokenTradeStats } from '../lib/priceHistory'
+import { formatDecimal, formatWethAmount } from '../lib/format'
 
 function formatPrice(price: number): string {
-  if (!Number.isFinite(price) || price <= 0) return '—'
-  if (price >= 1) return price.toFixed(4)
-  if (price >= 0.0001) return price.toFixed(6)
-  return price.toExponential(3)
+  return formatDecimal(price)
 }
 
 function formatWeth(raw: bigint): string {
-  const value = Number(formatUnits(raw, 18))
-  if (value === 0) return '0'
-  if (value >= 1000) return value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-  if (value >= 1) return value.toFixed(4)
-  return value.toPrecision(3)
+  return formatWethAmount(raw)
 }
 
 function formatTokenAmount(raw: bigint, decimals: number): string {
-  const value = Number(formatUnits(raw, decimals))
-  if (value === 0) return '0'
-  if (value >= 1000) return value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-  if (value >= 1) return value.toFixed(4)
-  return value.toPrecision(3)
+  return formatDecimal(Number(formatUnits(raw, decimals)))
 }
 
 function formatWhen(timestamp: number, blockNumber: bigint): string {

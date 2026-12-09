@@ -1,29 +1,30 @@
-import { formatUnits } from 'viem'
 import { useTokenTradeStats } from '../lib/priceHistory'
+import { formatDecimal, formatWethAmount } from '../lib/format'
 
 function formatPrice(price: number): string {
-  if (!Number.isFinite(price) || price <= 0) return '—'
-  if (price >= 1) return price.toFixed(4)
-  if (price >= 0.0001) return price.toFixed(6)
-  return price.toExponential(3)
+  return formatDecimal(price)
 }
 
 function formatWeth(raw: bigint): string {
-  const value = Number(formatUnits(raw, 18))
-  if (value === 0) return '0'
-  if (value >= 1000) return value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-  if (value >= 1) return value.toFixed(4)
-  return value.toPrecision(3)
+  return formatWethAmount(raw)
 }
 
-function formatPct(pct: number | null): { text: string; className: string } {
+function formatPct(pct: number | null, basis: '24h' | 'since-first-trade' | null): { text: string; className: string; title: string } {
   if (pct === null || !Number.isFinite(pct)) {
-    return { text: '—', className: '' }
+    return {
+      text: '—',
+      className: '',
+      title: 'No reference trade yet — need at least two trades to show a change.',
+    }
   }
   const sign = pct > 0 ? '+' : ''
   return {
     text: `${sign}${pct.toFixed(2)}%`,
     className: pct > 0 ? 'stat-pos' : pct < 0 ? 'stat-neg' : '',
+    title:
+      basis === '24h'
+        ? 'Change vs the trade ~24h before the last trade.'
+        : 'No trade is 24h old yet — change vs the first trade.',
   }
 }
 
@@ -41,6 +42,7 @@ export default function TokenStats({
   symbol,
   launchBlock,
   status,
+  migrationQuoteThreshold,
 }: {
   token: `0x${string}`
   curve: `0x${string}`
@@ -48,11 +50,13 @@ export default function TokenStats({
   symbol: string
   launchBlock?: bigint
   status: number
+  migrationQuoteThreshold?: bigint | null
 }) {
   const { stats, loading, error } = useTokenTradeStats(token, curve, decimals, {
     launchBlock,
+    migrationQuoteThreshold: migrationQuoteThreshold ?? undefined,
   })
-  const change = formatPct(stats?.change24hPct ?? null)
+  const change = formatPct(stats?.change24hPct ?? null, stats?.changeBasis ?? null)
 
   return (
     <div className="stats-row">
@@ -71,8 +75,15 @@ export default function TokenStats({
         </span>
       </div>
       <div className="stat">
-        <span className="stat-label">24h change</span>
-        <span className={`stat-value ${change.className}`}>{loading && !stats ? '…' : change.text}</span>
+        <span className="stat-label">
+          24h change
+          {stats?.changeBasis === 'since-first-trade' && (
+            <span className="stat-basis"> · since first trade</span>
+          )}
+        </span>
+        <span className={`stat-value ${change.className}`} title={change.title}>
+          {loading && !stats ? '…' : change.text}
+        </span>
       </div>
       <div className="stat">
         <span className="stat-label">Volume 24h</span>
@@ -90,7 +101,16 @@ export default function TokenStats({
       </div>
       <div className="stat">
         <span className="stat-label">Progress to graduation</span>
-        <span className="stat-value">
+        <span
+          className="stat-value"
+          title={
+            stats?.progressPct === null || stats?.progressPct === undefined
+              ? 'Graduation threshold unknown for this curve.'
+              : status === 3
+                ? 'Graduated — the threshold was reached at migration.'
+                : undefined
+          }
+        >
           {loading && !stats
             ? '…'
             : stats?.progressPct !== null && stats?.progressPct !== undefined

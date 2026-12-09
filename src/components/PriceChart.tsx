@@ -1,11 +1,9 @@
 import { useTokenTradeStats } from '../lib/priceHistory'
+import { formatDecimal } from '../lib/format'
 
 /** Adaptive price formatting: WETH per token is usually tiny. */
 function formatPrice(price: number): string {
-  if (!Number.isFinite(price) || price <= 0) return '—'
-  if (price >= 1) return price.toFixed(4)
-  if (price >= 0.0001) return price.toFixed(6)
-  return price.toExponential(3)
+  return formatDecimal(price)
 }
 
 const WIDTH = 600

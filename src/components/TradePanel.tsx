@@ -7,8 +7,8 @@ import {
   explorerAddress,
   explorerTx,
   findLaunchBlockForToken,
-  getCurveState,
   getEthBalance,
+  getPoolPricing,
   getPublicClient,
   getWethBalance,
   prepareTrade,
@@ -30,7 +30,12 @@ interface TokenSelection {
   decimals: number
   status: number
   launchBlock?: bigint
+  /** Pool's own migration threshold (ground truth for graduation
+   *  progress — the registry's qualified list misses some configs). */
+  migrationQuoteThreshold?: bigint | null
 }
+
+const FAUCET_URL = 'https://faucet.giwa.io'
 
 const BUY_CHIPS = ['0.0001', '0.001', '0.01']
 const SELL_CHIPS = [25, 50, 75, 100]
@@ -106,6 +111,7 @@ export default function TradePanel({
         decimals: selected.decimals,
         status: selected.status,
         launchBlock: selected.blockNumber,
+        migrationQuoteThreshold: selected.migrationQuoteThreshold,
       })
       setQuote(null)
       setTxHash('')
@@ -243,11 +249,11 @@ export default function TradePanel({
       if (curve === '0x0000000000000000000000000000000000000000') {
         throw new Error('No Ammora curve found for this token.')
       }
-      const [n, s, d, state, launchBlock] = await Promise.all([
+      const [n, s, d, pool, launchBlock] = await Promise.all([
         client.readContract({ address: addr as `0x${string}`, abi: erc20Abi, functionName: 'name' }),
         client.readContract({ address: addr as `0x${string}`, abi: erc20Abi, functionName: 'symbol' }),
         client.readContract({ address: addr as `0x${string}`, abi: erc20Abi, functionName: 'decimals' }),
-        getCurveState(curve, client),
+        getPoolPricing(curve, client),
         // Without the launch block the price-history scan covers the
         // wrong (ancient) block range and the chart shows "No trades yet"
         // for a token that has trades. A failed lookup leaves it
@@ -260,8 +266,9 @@ export default function TradePanel({
         name: n as string,
         symbol: s as string,
         decimals: d as number,
-        status: state.status,
+        status: pool.status,
         launchBlock: launchBlock ?? undefined,
+        migrationQuoteThreshold: pool.migrationQuoteThreshold,
       })
       setQuote(null)
       setTxHash('')
@@ -602,7 +609,10 @@ export default function TradePanel({
             </button>
             {ethBalance !== null && ethBalance < wrapAlertAmount && (
               <p className="error">
-                Not enough ETH to wrap — top up GIWA Sepolia ETH
+                Not enough ETH to wrap — top up GIWA Sepolia ETH at{' '}
+                <a href={FAUCET_URL} target="_blank" rel="noreferrer">
+                  faucet.giwa.io
+                </a>
               </p>
             )}
           </div>
@@ -644,6 +654,7 @@ export default function TradePanel({
               decimals={token.decimals}
               symbol={token.symbol}
               status={token.status}
+              migrationQuoteThreshold={token.migrationQuoteThreshold}
               {...launchBlockProps}
             />
           </div>
@@ -752,7 +763,10 @@ export default function TradePanel({
           {needsWrap ? (
             wrapBlocked ? (
               <p className="error">
-                Not enough ETH to wrap — top up GIWA Sepolia ETH
+                Not enough ETH to wrap — top up GIWA Sepolia ETH at{' '}
+                <a href={FAUCET_URL} target="_blank" rel="noreferrer">
+                  faucet.giwa.io
+                </a>
               </p>
             ) : (
               <button
@@ -776,7 +790,20 @@ export default function TradePanel({
                   : `${side === 'buy' ? 'Buy' : 'Sell'} now`}
             </button>
           )}
-          {blockReason && <p className="error">{blockReason}</p>}
+          {blockReason && (
+            <p className="error">
+              {blockReason}{' '}
+              {blockReason.includes('top up') && (
+                <>
+                  Get testnet ETH at{' '}
+                  <a href={FAUCET_URL} target="_blank" rel="noreferrer">
+                    faucet.giwa.io
+                  </a>
+                  .
+                </>
+              )}
+            </p>
+          )}
         </div>
       )}
       {step && <p className="step">{step}</p>}

@@ -140,6 +140,7 @@ export interface QualifiedConfig {
 
 export async function listQualifiedConfigs(
   client: PublicClient = getPublicClient(),
+  onProgress?: (scanned: number, total: number) => void,
 ): Promise<QualifiedConfig[]> {
   const nextId = (await client.readContract({
     address: REGISTRY,
@@ -151,64 +152,82 @@ export async function listQualifiedConfigs(
   for (let i = 1n; i < nextId; i++) ids.push(i)
 
   const qualified: QualifiedConfig[] = []
-  // Batch reads in groups of 8 (keeps RPC load low).
-  for (let start = 0; start < ids.length; start += 8) {
-    const batch = ids.slice(start, start + 8)
-    const results = (await client.multicall({
-      contracts: batch.flatMap((id) => [
-        {
-          address: REGISTRY,
-          abi: ammoraLaunchConfigRegistryV4Abi,
-          functionName: 'enabled',
-          args: [id],
-        },
-        {
-          address: REGISTRY,
-          abi: ammoraLaunchConfigRegistryV4Abi,
-          functionName: 'configHash',
-          args: [id],
-        },
-        {
-          address: REGISTRY,
-          abi: ammoraLaunchConfigRegistryV4Abi,
-          functionName: 'get',
-          args: [id],
-        },
-      ]),
-    })) as Array<{ status: 'success' | 'failure'; result?: unknown }>
-    for (let j = 0; j < batch.length; j++) {
-      const id = batch[j]
-      const enabled = results[j * 3]
-      const hash = results[j * 3 + 1]
-      const cfg = results[j * 3 + 2]
-      if (
-        enabled.status !== 'success' ||
-        hash.status !== 'success' ||
-        cfg.status !== 'success' ||
-        enabled.result !== true
-      ) {
-        continue
-      }
-      const c = cfg.result as {
-        quoteToken: Address
-        poolCreationFee: bigint
-        totalSupply: bigint
-        tokenDecimals: number
-        migrationQuoteThreshold: bigint
-        migrationBaseThreshold: bigint
-      }
-      if (id === QUARANTINED_CONFIG_ID) continue
-      if (c.migrationBaseThreshold !== 0n) continue
-      if (c.quoteToken.toLowerCase() !== WETH.toLowerCase()) continue
-      qualified.push({
-        id,
-        hash: hash.result as Hex,
-        totalSupply: c.totalSupply,
-        tokenDecimals: c.tokenDecimals,
-        poolCreationFee: c.poolCreationFee,
-        migrationQuoteThreshold: c.migrationQuoteThreshold,
-      })
+  // One multicall per batch of 30 ids (90 reads) — the old batch of 8
+  // needed ~23 sequential round trips for 180 configs, which is why
+  // "Loading launch configs…" took 10+ seconds. Batches run 3 at a
+  // time: full parallelism timed out this RPC in the past.
+  const BATCH_IDS = 30
+  const CONCURRENCY = 3
+  let scanned = 0
+  for (let start = 0; start < ids.length; start += BATCH_IDS * CONCURRENCY) {
+    const groups: bigint[][] = []
+    for (let g = start; g < Math.min(start + BATCH_IDS * CONCURRENCY, ids.length); g += BATCH_IDS) {
+      groups.push(ids.slice(g, g + BATCH_IDS))
     }
+    const groupResults = await Promise.all(
+      groups.map(async (batch) => {
+        const results = (await client.multicall({
+          contracts: batch.flatMap((id) => [
+            {
+              address: REGISTRY,
+              abi: ammoraLaunchConfigRegistryV4Abi,
+              functionName: 'enabled',
+              args: [id],
+            },
+            {
+              address: REGISTRY,
+              abi: ammoraLaunchConfigRegistryV4Abi,
+              functionName: 'configHash',
+              args: [id],
+            },
+            {
+              address: REGISTRY,
+              abi: ammoraLaunchConfigRegistryV4Abi,
+              functionName: 'get',
+              args: [id],
+            },
+          ]),
+        })) as Array<{ status: 'success' | 'failure'; result?: unknown }>
+        return { batch, results }
+      }),
+    )
+    for (const { batch, results } of groupResults) {
+      for (let j = 0; j < batch.length; j++) {
+        const id = batch[j]
+        const enabled = results[j * 3]
+        const hash = results[j * 3 + 1]
+        const cfg = results[j * 3 + 2]
+        if (
+          enabled.status !== 'success' ||
+          hash.status !== 'success' ||
+          cfg.status !== 'success' ||
+          enabled.result !== true
+        ) {
+          continue
+        }
+        const c = cfg.result as {
+          quoteToken: Address
+          poolCreationFee: bigint
+          totalSupply: bigint
+          tokenDecimals: number
+          migrationQuoteThreshold: bigint
+          migrationBaseThreshold: bigint
+        }
+        if (id === QUARANTINED_CONFIG_ID) continue
+        if (c.migrationBaseThreshold !== 0n) continue
+        if (c.quoteToken.toLowerCase() !== WETH.toLowerCase()) continue
+        qualified.push({
+          id,
+          hash: hash.result as Hex,
+          totalSupply: c.totalSupply,
+          tokenDecimals: c.tokenDecimals,
+          poolCreationFee: c.poolCreationFee,
+          migrationQuoteThreshold: c.migrationQuoteThreshold,
+        })
+      }
+    }
+    scanned += groups.flat().length
+    onProgress?.(scanned, ids.length)
   }
   return qualified.sort((a, b) => (a.id < b.id ? -1 : 1))
 }
@@ -495,10 +514,52 @@ export interface LaunchInfo {
   baseReserve: bigint
   quoteReserve: bigint
   quoteToken: Address
+  /** Pool sqrtPrice (Q64 fixed point). The marginal spot price — see
+   *  priceScaledFromSqrt. Null when unreadable. For graduated curves
+   *  the value is frozen at migration and must NOT be used as the
+   *  price; use the last trade price instead. */
+  sqrtPrice: bigint | null
+  /** Migration quote threshold read from the pool itself (ground truth
+   *  for this launch — the registry's qualified-config list misses
+   *  configs whose migrationBaseThreshold != 0, e.g. #174). Null when
+   *  unreadable. */
+  migrationQuoteThreshold: bigint | null
   // Populated by the multicall fast path in fetchLaunches (null =
   // unreadable). Undefined on the slow fallback path — the Explorer
   // then reads it itself.
   totalSupply?: bigint | null
+}
+
+/**
+ * Marginal spot price in WETH per token, scaled by 1e18 (bigint-safe).
+ *
+ * The pool is a concentrated sqrt-price curve, NOT a constant-product
+ * AMM: quoteReserve/baseReserve is the *average* price across the
+ * whole curve, which sits far below the marginal price (IQ: 6.79e-10
+ * vs ~2.46e-9 from trades; Yas: 3.29e-18 vs ~1.0e-9). Displaying the
+ * reserve ratio as "the price" made the header disagree with the
+ * chart, and made market cap (≈ quoteReserve when base ≈ supply)
+ * plunge whenever a sell drained WETH from the curve.
+ *
+ * price = (sqrtPrice / 2^64)^2 * 10^(decimals - 18), so scaled by 1e18:
+ *   priceScaled = sqrtPrice^2 * 10^decimals / 2^128
+ * Verified on-chain: IQ 2.457e-9 (last trades 2.44–2.53e-9),
+ * Yas 1.000e-9 (last trades 0.99–1.01e-9).
+ */
+export function priceScaledFromSqrt(
+  sqrtPrice: bigint,
+  decimals: number,
+): bigint {
+  return (sqrtPrice * sqrtPrice * 10n ** BigInt(decimals)) / 2n ** 128n
+}
+
+/** Spot price for a launch: sqrtPrice marginal price when available.
+ *  Returns null for graduated curves (frozen sqrtPrice) and when the
+ *  pool holds no price — callers fall back to the last trade price. */
+export function launchPriceScaled(l: LaunchInfo): bigint | null {
+  if (l.status === 3) return null
+  if (l.sqrtPrice === null || l.sqrtPrice === 0n) return null
+  return priceScaledFromSqrt(l.sqrtPrice, l.decimals)
 }
 
 function parseMetadataURI(
@@ -548,8 +609,13 @@ export async function fetchLaunches(
   const newest = logs.slice(-limit).reverse()
   // Fast path: ONE multicall carries every read for every launch —
   // token name/symbol/decimals/totalSupply + curve status/baseReserve/
-  // quoteReserve/quoteToken (8 reads x 12 launches = 96 reads in a
-  // single eth_call, pinned at the scan's latest block).
+  // quoteReserve/quoteToken/sqrtPrice/migrationQuoteThreshold (10 reads
+  // x 12 launches = 120 reads in a single eth_call, pinned at the
+  // scan's latest block). sqrtPrice + the pool's own threshold are read
+  // here because they are the ground truth per launch: the reserve
+  // ratio is NOT the price (see priceScaledFromSqrt), and the
+  // registry's qualified-config list misses configs with a base
+  // threshold (e.g. #174, threshold 4.19 WETH).
   //
   // Why: the SDK's getState() fires 18 separate readContracts per
   // curve (plus a getBlockNumber), so per-launch enrichment is ~22 RPC
@@ -621,6 +687,16 @@ async function fetchLaunchesMulticall(
       abi: ammoraLaunchPoolV4Abi,
       functionName: 'quoteToken',
     },
+    {
+      address: curve,
+      abi: ammoraLaunchPoolV4Abi,
+      functionName: 'sqrtPrice',
+    },
+    {
+      address: curve,
+      abi: ammoraLaunchPoolV4Abi,
+      functionName: 'migrationQuoteThreshold',
+    },
   ])
   const results = (await client.multicall({
     contracts: contracts as never,
@@ -628,7 +704,7 @@ async function fetchLaunchesMulticall(
     allowFailure: true,
   })) as { status: 'success' | 'failure'; result?: unknown }[]
   return pairs.map(({ log, token, curve }, i) => {
-    const at = (k: number) => results[i * 8 + k]
+    const at = (k: number) => results[i * 10 + k]
     const ok = (k: number) =>
       at(k).status === 'success' ? at(k).result : undefined
     let name = (ok(0) as string | undefined) ?? ''
@@ -655,6 +731,9 @@ async function fetchLaunchesMulticall(
       baseReserve: (ok(5) as bigint | undefined) ?? 0n,
       quoteReserve: (ok(6) as bigint | undefined) ?? 0n,
       quoteToken: (ok(7) as Address | undefined) ?? WETH,
+      sqrtPrice: (ok(8) as bigint | undefined) ?? null,
+      migrationQuoteThreshold:
+        (ok(9) as bigint | undefined) ?? null,
       totalSupply: (ok(3) as bigint | undefined) ?? null,
     } satisfies LaunchInfo
   })
@@ -706,6 +785,8 @@ async function enrichLaunchSequential(
   let baseReserve = 0n
   let quoteReserve = 0n
   let quoteToken = WETH
+  let sqrtPrice: bigint | null = null
+  let migrationQuoteThreshold: bigint | null = null
   try {
     const alc = new AmmoraV4LaunchCurveClient(client, curve, CORE)
     const state = await alc.getState()
@@ -715,6 +796,24 @@ async function enrichLaunchSequential(
     quoteToken = state.quoteToken
   } catch {
     // Curve unreadable — keep defaults, still list the token.
+  }
+  try {
+    const [s, t] = await Promise.all([
+      client.readContract({
+        address: curve,
+        abi: ammoraLaunchPoolV4Abi,
+        functionName: 'sqrtPrice',
+      }),
+      client.readContract({
+        address: curve,
+        abi: ammoraLaunchPoolV4Abi,
+        functionName: 'migrationQuoteThreshold',
+      }),
+    ])
+    sqrtPrice = s as bigint
+    migrationQuoteThreshold = t as bigint
+  } catch {
+    // Pricing/threshold stay null; the card shows reserves only.
   }
   return {
     token,
@@ -730,6 +829,51 @@ async function enrichLaunchSequential(
     baseReserve,
     quoteReserve,
     quoteToken,
+    sqrtPrice,
+    migrationQuoteThreshold,
+  }
+}
+
+/**
+ * Pool pricing + graduation threshold for one curve, in a single
+ * multicall. Used by the Trade tab's load-by-address path and by the
+ * trade-history stats (spot price + progress need the same values the
+ * Explorer already carries in LaunchInfo).
+ */
+export interface PoolPricing {
+  status: number
+  baseReserve: bigint
+  quoteReserve: bigint
+  sqrtPrice: bigint | null
+  migrationQuoteThreshold: bigint | null
+}
+
+export async function getPoolPricing(
+  curve: Address,
+  client: PublicClient = getPublicClient(),
+): Promise<PoolPricing> {
+  const results = (await client.multicall({
+    contracts: [
+      { address: curve, abi: ammoraLaunchPoolV4Abi, functionName: 'status' },
+      { address: curve, abi: ammoraLaunchPoolV4Abi, functionName: 'baseReserve' },
+      { address: curve, abi: ammoraLaunchPoolV4Abi, functionName: 'quoteReserve' },
+      { address: curve, abi: ammoraLaunchPoolV4Abi, functionName: 'sqrtPrice' },
+      {
+        address: curve,
+        abi: ammoraLaunchPoolV4Abi,
+        functionName: 'migrationQuoteThreshold',
+      },
+    ],
+    allowFailure: true,
+  })) as { status: 'success' | 'failure'; result?: unknown }[]
+  const ok = (k: number) =>
+    results[k].status === 'success' ? results[k].result : undefined
+  return {
+    status: (ok(0) as number | undefined) ?? 0,
+    baseReserve: (ok(1) as bigint | undefined) ?? 0n,
+    quoteReserve: (ok(2) as bigint | undefined) ?? 0n,
+    sqrtPrice: (ok(3) as bigint | undefined) ?? null,
+    migrationQuoteThreshold: (ok(4) as bigint | undefined) ?? null,
   }
 }
 

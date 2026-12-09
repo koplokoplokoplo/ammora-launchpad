@@ -212,11 +212,11 @@ export default function App() {
         <p className="muted">
           Docs:{' '}
           <a
-            href="https://docs.ammora.org/#launchpad-builder"
+            href="https://ammora-docs.vercel.app/guides/launchpad"
             target="_blank"
             rel="noreferrer"
           >
-            Ammora SDK — Launchpad Builder
+            Ammora Docs — Build a launchpad with SDK 0.3.9
           </a>
           {' · '}
           <a href="https://ammora.org" target="_blank" rel="noreferrer">
