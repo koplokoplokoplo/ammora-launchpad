@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { erc20Abi, formatUnits } from 'viem'
+import './Explorer.css'
 import {
   explorerAddress,
   explorerTx,
@@ -76,8 +77,10 @@ function formatWeth(raw: bigint | null): string {
 
 export default function Explorer({
   onTrade,
+  onStats,
 }: {
   onTrade: (launch: LaunchInfo) => void
+  onStats?: (stats: { total: number; active: number; graduated: number }) => void
 }) {
   const [launches, setLaunches] = useState<LaunchInfo[]>([])
   const [loading, setLoading] = useState(false)
@@ -133,6 +136,15 @@ export default function Explorer({
     void load()
   }, [load])
 
+  // Report list counts upward (App shows them in the hero stats strip).
+  useEffect(() => {
+    onStats?.({
+      total: launches.length,
+      active: launches.filter((l) => l.status === 1).length,
+      graduated: launches.filter((l) => l.status === 3).length,
+    })
+  }, [launches, onStats])
+
   const refreshOne = async (launch: LaunchInfo) => {
     setRefreshing((r) => ({ ...r, [launch.token]: true }))
     try {
@@ -157,97 +169,102 @@ export default function Explorer({
   }
 
   return (
-    <section className="card" id="explore">
-      <div className="card-head">
-        <h2>Token explorer</h2>
+    <section className="card xpl-section" id="explore">
+      <div className="card-head xpl-head">
+        <h2>Explore launches</h2>
         <button className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>
-      <p className="muted">
-        Live launches from the Ammora V4 factory on GIWA Sepolia — newest
-        first. Prices come straight from each token&apos;s bonding curve;
-        market cap is price × total supply, and the bar tracks progress
-        toward the config&apos;s graduation threshold.
+      <p className="muted xpl-sub">
+        Live launches from the Ammora V4 factory — prices straight from each
+        bonding curve, in WETH.
       </p>
       {error && <p className="error">{error}</p>}
       {loading && launches.length === 0 && <p className="muted">Scanning launch events…</p>}
       {!loading && launches.length === 0 && !error && (
         <p className="empty-state">No launches found in the scanned range yet.</p>
       )}
-      <ul className="launch-list">
+      <ul className="xpl-grid">
         {launches.map((l) => {
           const price = priceScaled(l)
           const mcap = mcapWei(l, supplies[l.token])
           const grad = graduation(l, thresholds)
           return (
-            <li key={l.token} className="launch-row">
-              <div className="launch-main">
-                <div className="launch-title-row">
-                  <span className="launch-name">
-                    {l.name || 'Unnamed token'}{' '}
-                    <span className="launch-symbol">{l.symbol || ''}</span>
-                  </span>
-                  <span className={`status status-${l.status}`}>
-                    {statusLabel(l.status)}
-                  </span>
-                </div>
-                <div className="launch-price-row">
-                  <span className="launch-price">
-                    {formatPrice(price)}{' '}
-                    <span className="launch-price-unit">WETH</span>
-                  </span>
-                  <span className="launch-mcap">
-                    MCap <strong>{formatWeth(mcap)} WETH</strong>
-                  </span>
-                </div>
-                {grad ? (
-                  <div className="launch-progress">
-                    <div className="progress">
-                      <div
-                        className="progress-fill"
-                        style={{ width: `${grad.pct}%` }}
-                      />
-                    </div>
-                    <span className="progress-label">
-                      {grad.pct.toFixed(1)}% to graduation ·{' '}
-                      {formatWeth(l.quoteReserve)} /{' '}
-                      {formatWeth(grad.threshold)} WETH
-                    </span>
-                  </div>
-                ) : (
-                  <span className="launch-reserves">
-                    Curve reserves: {formatUnits(l.baseReserve, l.decimals)}{' '}
-                    {l.symbol || 'base'} /{' '}
-                    {formatWeth(l.quoteReserve)} WETH
-                  </span>
-                )}
-                <span className="launch-meta">
-                  Config #{l.configId.toString()} · creator {short(l.creator)} ·{' '}
-                  <a href={explorerAddress(l.token)} target="_blank" rel="noreferrer">
-                    token
-                  </a>{' '}
-                  ·{' '}
-                  <a href={explorerTx(l.txHash)} target="_blank" rel="noreferrer">
-                    launch tx
-                  </a>
+            <li key={l.token} className="xpl-card">
+              <div className="xpl-top">
+                <span className="xpl-id">
+                  <span className="xpl-name">{l.name || 'Unnamed token'}</span>
+                  {l.symbol && <span className="xpl-symbol">${l.symbol}</span>}
+                </span>
+                <span className={`xpl-badge xpl-badge-${l.status}`}>
+                  {statusLabel(l.status)}
                 </span>
               </div>
-              <div className="launch-actions">
+
+              <div className="xpl-price-block">
+                <span className="xpl-price-label">Price</span>
+                <span className="xpl-price">
+                  {formatPrice(price)}{' '}
+                  <span className="xpl-price-unit">WETH</span>
+                </span>
+              </div>
+
+              <div className="xpl-mcap">
+                <span className="xpl-mcap-label">Market cap</span>
+                <span className="xpl-mcap-value">{formatWeth(mcap)} WETH</span>
+              </div>
+
+              {grad ? (
+                <div className="xpl-progress">
+                  <div className="xpl-progress-head">
+                    <span>Graduation</span>
+                    <span className="xpl-progress-pct">{grad.pct.toFixed(1)}%</span>
+                  </div>
+                  <div className="xpl-bar">
+                    <div
+                      className="xpl-bar-fill"
+                      style={{ width: `${grad.pct}%` }}
+                    />
+                  </div>
+                  <span className="xpl-progress-label">
+                    {formatWeth(l.quoteReserve)} / {formatWeth(grad.threshold)} WETH
+                  </span>
+                </div>
+              ) : (
+                <span className="xpl-reserves">
+                  Curve reserves: {formatUnits(l.baseReserve, l.decimals)}{' '}
+                  {l.symbol || 'base'} / {formatWeth(l.quoteReserve)} WETH
+                </span>
+              )}
+
+              <span className="xpl-meta">
+                Config #{l.configId.toString()} · creator {short(l.creator)} ·{' '}
+                <a href={explorerAddress(l.token)} target="_blank" rel="noreferrer">
+                  token
+                </a>{' '}
+                ·{' '}
+                <a href={explorerTx(l.txHash)} target="_blank" rel="noreferrer">
+                  launch tx
+                </a>
+              </span>
+
+              <div className="xpl-actions">
                 <button
-                  className="btn btn-ghost"
+                  className="btn btn-ghost xpl-refresh"
                   onClick={() => void refreshOne(l)}
                   disabled={refreshing[l.token]}
+                  aria-label={`Refresh ${l.name || l.symbol || 'token'} curve`}
                 >
                   {refreshing[l.token] ? '…' : 'Refresh'}
                 </button>
                 <button
-                  className="btn btn-primary"
+                  className="btn btn-primary xpl-buy"
                   onClick={() => onTrade(l)}
                   disabled={l.status !== 1}
                   title={l.status !== 1 ? 'Only active curves can be traded here' : 'Buy or sell this token'}
                 >
-                  Trade
+                  Buy
                 </button>
               </div>
             </li>

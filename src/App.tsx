@@ -11,6 +11,11 @@ import './App.css'
 export default function App() {
   const [wallet, setWallet] = useState<WalletState | null>(null)
   const [selected, setSelected] = useState<LaunchInfo | null>(null)
+  const [stats, setStats] = useState<{
+    total: number
+    active: number
+    graduated: number
+  } | null>(null)
 
   return (
     <div className="app">
@@ -32,34 +37,66 @@ export default function App() {
         />
       </header>
 
+      <div className="slim-banner" role="note">
+        <span className="slim-banner-item slim-banner-item--warn">
+          <strong>Testnet only.</strong> GIWA Sepolia ETH and tokens here have
+          no real-world value — testnet / burner wallet only, never your main
+          wallet.
+        </span>
+        <span className="slim-banner-item slim-banner-item--weth">
+          <strong>First buys settle in WETH, not ETH.</strong> Wrap ETH into
+          WETH for first buys and trades; native ETH pays gas and the pool
+          creation fee only.
+        </span>
+      </div>
+
       <main>
         <section className="hero">
           <p className="hero-eyebrow">Ammora · GIWA Sepolia testnet</p>
           <h1>
-            Launch tokens on <span className="accent">GIWA Sepolia</span>.
+            Launch a token.
+            <br />
+            <span className="hero-grad">Ride the curve.</span>
           </h1>
-          <p>
-            A launchpad built on the Ammora SDK: create a token on an Ammora
-            launch curve, buy the first chunk atomically, and trade it — all
-            against real on-chain contracts. No custody, no backend: your
-            wallet signs every transaction.
+          <p className="hero-sub">
+            Create a token on an Ammora bonding curve, buy the first chunk
+            atomically, and trade it — all on-chain, no custody, no backend.
           </p>
-          <div className="notices">
-            <p className="notice notice-testnet">
-              <strong>Testnet only.</strong> GIWA Sepolia ETH and every token
-              here have no real-world value. Use a testnet / burner wallet
-              only — never your main wallet.
-            </p>
-            <p className="notice notice-weth">
-              <strong>First buys settle in WETH, not ETH.</strong> The Ammora
-              SDK (v0.3.9) has no native-ETH first buy: wrap ETH into WETH
-              for the first buy and for trades. Native ETH pays gas and the
-              pool creation fee only. Amounts labelled WETH are WETH.
-            </p>
+          <div className="hero-actions">
+            <a className="btn btn-primary" href="#explore">
+              Explore launches
+            </a>
+            <a className="btn btn-ghost" href="#launch">
+              Launch a token
+            </a>
           </div>
+          <div className="stats-strip" aria-label="Live launchpad stats">
+            <div className="hero-stat">
+              <span className="hero-stat-value">
+                {stats === null ? '—' : stats.total}
+              </span>
+              <span className="hero-stat-label">Launches</span>
+            </div>
+            <div className="hero-stat">
+              <span className="hero-stat-value">
+                {stats === null ? '—' : stats.active}
+              </span>
+              <span className="hero-stat-label">Active</span>
+            </div>
+            <div className="hero-stat">
+              <span className="hero-stat-value">
+                {stats === null ? '—' : stats.graduated}
+              </span>
+              <span className="hero-stat-label">Graduated</span>
+            </div>
+          </div>
+          <p className="hero-stats-note">
+            Live on-chain counts from the Ammora factory.
+          </p>
         </section>
 
         <Explorer
+          onStats={setStats}
           onTrade={(launch) => {
             setSelected(launch)
             document

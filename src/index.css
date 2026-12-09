@@ -27,6 +27,11 @@
   --info: #7aa2f7;
   --info-dim: rgba(122, 162, 247, 0.12);
 
+  /* Type scale — display size clamps so the hero stays big on desktop
+     and still fits a 390px phone. */
+  --text-display: clamp(2.5rem, 9vw, 4.25rem);
+  --text-h2: 1.45rem;
+
   color-scheme: dark;
   font-family: var(--sans);
   font-size: 16px;
@@ -42,9 +47,15 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(720px 320px at 50% -120px, rgba(45, 212, 191, 0.1), transparent 70%),
+    var(--bg);
   color: var(--text);
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import './TradePanel.css'
 import { formatEther, formatUnits, isAddress, parseEther, parseUnits } from 'viem'
 import {
   WETH,
@@ -462,8 +463,9 @@ export default function TradePanel({
       : {}
 
   return (
-    <section className="card" id="trade">
-      <div className="card-head">
+    <section className="card trd-root" id="trade">
+      <p className="trd-eyebrow">Trading terminal · GIWA Sepolia</p>
+      <div className="card-head trd-head">
         <h2>Trade</h2>
         {token && (
           <span className="muted">
@@ -472,13 +474,13 @@ export default function TradePanel({
           </span>
         )}
       </div>
-      <p className="muted">
+      <p className="muted trd-intro">
         Buy and sell against the token&apos;s Ammora bonding curve. Trades
         settle in <strong>WETH</strong> (the SDK&apos;s native-ETH route is
         not enabled for this factory, so WETH is used honestly throughout).
         Slippage is fixed at 1%.
       </p>
-      <div className="trade-token-row">
+      <div className="trade-token-row trd-loader-row">
         <input
           value={manualAddress}
           onChange={(e) => setManualAddress(e.target.value)}
@@ -493,7 +495,7 @@ export default function TradePanel({
         </button>
       </div>
       {token && (
-        <div className="trade-token-info">
+        <div className="trade-token-info trd-token-info">
           <a href={explorerAddress(token.token)} target="_blank" rel="noreferrer">
             {token.token}
           </a>{' '}
@@ -517,7 +519,7 @@ export default function TradePanel({
         </div>
       )}
       {showZeroWethAlert && token && (
-        <div className="balance-alert">
+        <div className="balance-alert trd-zero-weth">
           <div className="wrap-buy-box">
             <strong>WETH kamu 0 — wrap dulu</strong>
             <p className="muted">
@@ -544,26 +546,52 @@ export default function TradePanel({
           </div>
         </div>
       )}
-      {token && (
-        <TokenStats
-          token={token.token}
-          curve={token.curve}
-          decimals={token.decimals}
-          symbol={token.symbol}
-          status={token.status}
-          {...launchBlockProps}
-        />
-      )}
-      {token && (
-        <PriceChart
-          token={token.token}
-          curve={token.curve}
-          decimals={token.decimals}
-          symbol={token.symbol}
-          {...launchBlockProps}
-        />
-      )}
-      <div className="trade-controls">
+      <div className="trd-main">
+        <div className="trd-chart-panel">
+          <div className="trd-chart-panel-head">
+            <span className="trd-chart-title">
+              <span className="trd-live-dot" aria-hidden="true" />
+              Price chart
+            </span>
+            {token ? (
+              <span className="trd-chart-symbol">{token.symbol} / WETH</span>
+            ) : (
+              <span className="muted">No token loaded</span>
+            )}
+          </div>
+          {token ? (
+            <PriceChart
+              token={token.token}
+              curve={token.curve}
+              decimals={token.decimals}
+              symbol={token.symbol}
+              {...launchBlockProps}
+            />
+          ) : (
+            <p className="empty-state trd-chart-empty">
+              Select a token from the Explorer or paste an address above to
+              see its on-chain price chart.
+            </p>
+          )}
+        </div>
+        {token && (
+          <div className="trd-stats">
+            <TokenStats
+              token={token.token}
+              curve={token.curve}
+              decimals={token.decimals}
+              symbol={token.symbol}
+              status={token.status}
+              {...launchBlockProps}
+            />
+          </div>
+        )}
+        <div className="trd-trade-panel">
+          <div className="trd-trade-head">
+            <span>Place order</span>
+            <span className="muted">1% slippage · settles in WETH</span>
+          </div>
+          <div className="trade-controls trd-controls">
         <div className="side-toggle">
           <button
             className={side === 'buy' ? 'active' : ''}
@@ -639,7 +667,7 @@ export default function TradePanel({
       {quoting && <p className="muted">Quoting…</p>}
       {quoteError && <p className="error">{quoteError}</p>}
       {quote && token && (
-        <div className="quote-box">
+        <div className="quote-box trd-quote">
           <div>
             You receive (est.):{' '}
             <strong>
@@ -658,7 +686,7 @@ export default function TradePanel({
         </div>
       )}
       {token && (
-        <div className="actions">
+        <div className="actions trd-actions">
           {needsWrap ? (
             wrapBlocked ? (
               <p className="error">
@@ -699,15 +727,19 @@ export default function TradePanel({
           </a>
         </p>
       )}
+      </div>
       {token && (
-        <RecentTrades
-          token={token.token}
-          curve={token.curve}
-          decimals={token.decimals}
-          symbol={token.symbol}
-          {...launchBlockProps}
-        />
+        <div className="trd-recent">
+          <RecentTrades
+            token={token.token}
+            curve={token.curve}
+            decimals={token.decimals}
+            symbol={token.symbol}
+            {...launchBlockProps}
+          />
+        </div>
       )}
+      </div>
       {!wallet && <p className="muted">Connect your wallet to trade.</p>}
     </section>
   )

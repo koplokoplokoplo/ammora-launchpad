@@ -1,0 +1,373 @@
+/* ------------------------------------------------------------------ */
+/* Trade tab (v3) — chart-first trading terminal.                      */
+/* Scoped under .trd-root so these rules win over the shared App.css   */
+/* rules for this tab only, without touching App.css or the child      */
+/* components (PriceChart / TokenStats / RecentTrades are restyled     */
+/* only through their wrappers here). Mobile-first at 390px.          */
+/* ------------------------------------------------------------------ */
+
+.trd-root {
+  min-width: 0;
+}
+
+/* Eyebrow + section head. */
+.trd-eyebrow {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.trd-root .trd-head {
+  margin-bottom: 2px;
+}
+
+.trd-root .trd-head h2 {
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+
+.trd-root .trd-intro {
+  margin: 8px 0 0;
+}
+
+/* Token loader row: roomier tap targets. */
+.trd-root .trd-loader-row {
+  margin-top: 14px;
+}
+
+.trd-root .trd-loader-row input {
+  padding: 12px 14px;
+  font-size: 0.95rem;
+}
+
+.trd-root .trd-loader-row .btn {
+  padding: 12px 16px;
+  white-space: nowrap;
+}
+
+.trd-root .trd-token-info {
+  margin-top: 12px;
+}
+
+/* Zero-WETH alert: stays loud, directly under the token row and above
+   the chart, with a full-width wrap button. */
+.trd-root .trd-zero-weth {
+  margin-top: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.trd-root .trd-zero-weth .wrap-buy-box {
+  margin-top: 0;
+  border: 2px solid var(--warn);
+  background: var(--warn-dim);
+  color: var(--text);
+  padding: 16px;
+}
+
+.trd-root .trd-zero-weth .wrap-buy-box strong {
+  font-size: 1.05rem;
+  color: var(--warn);
+}
+
+.trd-root .trd-zero-weth .wrap-buy-box .btn {
+  justify-self: stretch;
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 1rem;
+}
+
+/* Main grid: single column on mobile (chart, stats, trade, recent),
+   terminal two-column on desktop. */
+.trd-main {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+  min-width: 0;
+}
+
+/* ---------------- Chart panel: the centerpiece ---------------- */
+
+.trd-chart-panel {
+  min-width: 0;
+  border: 1px solid var(--accent-border);
+  border-radius: 16px;
+  padding: 14px 14px 8px;
+  background: linear-gradient(
+    180deg,
+    rgba(45, 212, 191, 0.1),
+    rgba(45, 212, 191, 0.02) 55%,
+    var(--bg-elevated)
+  );
+  box-shadow:
+    0 0 0 1px rgba(45, 212, 191, 0.06),
+    0 10px 32px rgba(0, 0, 0, 0.35);
+}
+
+.trd-chart-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 2px 2px 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.trd-chart-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.trd-live-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: trd-pulse 2s infinite;
+}
+
+@keyframes trd-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(45, 212, 191, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(45, 212, 191, 0);
+  }
+}
+
+.trd-chart-symbol {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+/* PriceChart internals, via the wrapper only. */
+.trd-root .trd-chart-panel .chart-wrap {
+  margin-top: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  min-height: 200px;
+}
+
+.trd-root .trd-chart-panel .chart-head {
+  font-size: 1rem;
+}
+
+.trd-root .trd-chart-panel .chart-head strong {
+  font-size: 1.3rem;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.trd-root .trd-chart-panel .chart-wrap svg {
+  display: block;
+}
+
+.trd-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 190px;
+  margin: 4px 0 8px;
+  padding: 24px 16px;
+  text-align: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+}
+
+/* ---------------- Stats strip (compact, scrollable) ---------------- */
+
+.trd-stats {
+  min-width: 0;
+}
+
+.trd-root .trd-stats .stats-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 0;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.trd-root .trd-stats .stat {
+  flex: 0 0 auto;
+  min-width: 118px;
+  padding: 10px 12px;
+}
+
+.trd-root .trd-stats .stat-value {
+  font-size: 1.05rem;
+}
+
+/* ---------------- Trade controls panel ---------------- */
+
+.trd-trade-panel {
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.trd-trade-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.trd-root .trd-trade-panel .trade-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  margin-top: 0;
+}
+
+.trd-root .trd-controls .side-toggle {
+  width: 100%;
+}
+
+.trd-root .trd-controls .side-toggle button {
+  flex: 1;
+  padding: 13px 10px;
+  font-size: 1.05rem;
+}
+
+.trd-root .trd-controls .side-toggle button:last-child.active {
+  background: var(--danger);
+  color: #fff;
+}
+
+.trd-root .trd-controls label {
+  min-width: 0;
+  font-size: 0.95rem;
+}
+
+.trd-root .trd-controls input {
+  font-size: 1.4rem;
+  font-weight: 700;
+  padding: 14px 16px;
+}
+
+.trd-root .trd-controls .chip-row {
+  margin-top: 0;
+}
+
+.trd-root .trd-controls .chip {
+  padding: 10px 16px;
+  min-height: 44px;
+  font-size: 0.95rem;
+}
+
+.trd-root .trd-controls .btn-ghost {
+  width: 100%;
+  padding: 11px;
+}
+
+.trd-root .trd-trade-panel .quote-box {
+  margin-top: 0;
+}
+
+.trd-root .trd-actions {
+  margin-top: 0;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.trd-root .trd-actions .btn-primary {
+  width: 100%;
+  padding: 16px 18px;
+  font-size: 1.12rem;
+  font-weight: 800;
+  border-radius: 12px;
+}
+
+.trd-root .trd-actions .error {
+  margin: 0;
+}
+
+.trd-root .trd-trade-panel .step,
+.trd-root .trd-trade-panel .error,
+.trd-root .trd-trade-panel .success {
+  margin: 0;
+}
+
+/* ---------------- Recent trades ---------------- */
+
+.trd-recent {
+  min-width: 0;
+}
+
+.trd-root .trd-recent .recent-trades {
+  margin-top: 0;
+}
+
+.trd-root .trd-recent h3 {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+}
+
+/* ---------------- Desktop: terminal two-column ---------------- */
+
+@media (min-width: 860px) {
+  .trd-main {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    grid-template-areas:
+      'chart trade'
+      'stats trade'
+      'recent recent';
+    align-items: start;
+  }
+
+  .trd-chart-panel {
+    grid-area: chart;
+  }
+
+  .trd-stats {
+    grid-area: stats;
+  }
+
+  .trd-trade-panel {
+    grid-area: trade;
+    position: sticky;
+    top: 76px;
+  }
+
+  .trd-recent {
+    grid-area: recent;
+  }
+
+  .trd-root .trd-chart-panel .chart-wrap {
+    min-height: 240px;
+  }
+}
