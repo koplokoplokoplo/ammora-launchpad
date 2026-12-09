@@ -320,6 +320,47 @@
   margin: 0;
 }
 
+/* Dismissible trade error: short human message up front, raw viem dump
+   only inside a collapsed Details, plus an × to clear it. */
+.trd-root .trade-error {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: start;
+}
+
+.trd-root .trade-error .error-dismiss {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.trd-root .trade-error .error-details {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+}
+
+.trd-root .trade-error .error-details summary {
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.trd-root .trade-error .error-details code {
+  display: block;
+  margin-top: 6px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
 /* ---------------- Recent trades ---------------- */
 
 .trd-recent {

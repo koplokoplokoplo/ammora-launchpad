@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './TradePanel.css'
 import { formatEther, formatUnits, isAddress, parseEther, parseUnits } from 'viem'
 import {
@@ -53,7 +53,45 @@ export default function TradePanel({
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState('')
   const [error, setError] = useState('')
+  // Full raw error, shown only inside a collapsed Details — the raw viem
+  // message is a wall of hex that must never be the notification itself.
+  const [errorDetail, setErrorDetail] = useState('')
   const [txHash, setTxHash] = useState('')
+  const busyRef = useRef(false)
+
+  // Turn a raw viem/wallet error into one short human line. Wallet
+  // rejections are the common case and mean nothing was sent.
+  const humanizeTradeError = (e: unknown): string => {
+    const msg = e instanceof Error ? e.message : 'Trade failed.'
+    if (/user rejected/i.test(msg))
+      return 'Transaction rejected in your wallet. Nothing was sent.'
+    if (/over rate limit/i.test(msg))
+      return 'The GIWA RPC is rate-limited right now — wait a moment and try again.'
+    if (/insufficient funds/i.test(msg))
+      return 'Not enough ETH for gas — top up GIWA Sepolia ETH.'
+    if (/nonce/i.test(msg))
+      return 'Nonce mismatch — your wallet may have a pending transaction. Try again.'
+    return 'Trade failed. Tap Details below for the full error.'
+  }
+
+  const clearFeedback = () => {
+    setStep('')
+    setError('')
+    setErrorDetail('')
+    setTxHash('')
+  }
+
+  // Stale trade feedback must not survive a new attempt: as soon as the
+  // user changes side, amount or token, drop the old step/error/success.
+  // (Previously the old "Approving…" step and the rejection error stayed
+  // on screen forever, and with the button disabled by the balance check
+  // there was no way to clear them at all.) Skipped while a trade is
+  // running so typing mid-execution does not wipe live progress.
+  useEffect(() => {
+    if (busyRef.current) return
+    clearFeedback()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [side, amount, token])
   const [ethBalance, setEthBalance] = useState<bigint | null>(null)
   const [wethBalance, setWethBalance] = useState<bigint | null>(null)
   const [tokenBalance, setTokenBalance] = useState<bigint | null>(null)
@@ -357,7 +395,9 @@ export default function TradePanel({
   const execute = async () => {
     if (!wallet || !token || blockReason) return
     setBusy(true)
+    busyRef.current = true
     setError('')
+    setErrorDetail('')
     setStep('')
     setTxHash('')
     try {
@@ -384,9 +424,14 @@ export default function TradePanel({
       setQuote(null)
       await refreshBalances()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Swap failed.')
+      // Clear the step: without this, "Approving WETH for the curve…"
+      // stayed on screen forever after a wallet rejection.
+      setStep('')
+      setError(humanizeTradeError(e))
+      setErrorDetail(e instanceof Error ? e.message : '')
     } finally {
       setBusy(false)
+      busyRef.current = false
     }
   }
 
@@ -397,7 +442,9 @@ export default function TradePanel({
       return
     }
     setBusy(true)
+    busyRef.current = true
     setError('')
+    setErrorDetail('')
     setStep('Wrapping shortfall…')
     setTxHash('')
     try {
@@ -442,9 +489,12 @@ export default function TradePanel({
       setQuote(null)
       await refreshBalances()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Swap failed.')
+      setStep('')
+      setError(humanizeTradeError(e))
+      setErrorDetail(e instanceof Error ? e.message : '')
     } finally {
       setBusy(false)
+      busyRef.current = false
     }
   }
 
@@ -725,7 +775,25 @@ export default function TradePanel({
         </div>
       )}
       {step && <p className="step">{step}</p>}
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <div className="error trade-error">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="error-dismiss"
+            onClick={clearFeedback}
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+          {errorDetail && (
+            <details className="error-details">
+              <summary>Details</summary>
+              <code>{errorDetail}</code>
+            </details>
+          )}
+        </div>
+      )}
       {txHash && (
         <p className="success">
           Swap tx:{' '}
