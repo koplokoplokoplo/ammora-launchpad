@@ -521,7 +521,7 @@ export default function TradePanel({
       {showZeroWethAlert && token && (
         <div className="balance-alert trd-zero-weth">
           <div className="wrap-buy-box">
-            <strong>WETH kamu 0 — wrap dulu</strong>
+            <strong>Your WETH is 0 — wrap first</strong>
             <p className="muted">
               You hold 0 WETH, so a buy would revert even with an approval.
               Wrap some ETH into WETH first — trades settle in WETH.
