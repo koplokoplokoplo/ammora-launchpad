@@ -386,7 +386,11 @@ export default function TradePanel({
       await refreshBalances()
       setStep(`Wrapped ${formatEther(amt)} ETH into WETH.`)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Wrap failed.')
+      // Same rule as the trade catches: clear the step and humanize —
+      // a raw viem dump must never be the notification.
+      setStep('')
+      setError(humanizeTradeError(e))
+      setErrorDetail(e instanceof Error ? e.message : '')
     } finally {
       setBusy(false)
     }
@@ -542,6 +546,7 @@ export default function TradePanel({
           value={manualAddress}
           onChange={(e) => setManualAddress(e.target.value)}
           placeholder="Or paste a token address (0x…) and load it"
+          aria-label="Token address to load"
         />
         <button
           className="btn btn-ghost"

@@ -81,8 +81,9 @@
   font-size: 1rem;
 }
 
-/* Main grid: single column on mobile (chart, stats, trade, recent),
-   terminal two-column on desktop. */
+/* Main grid: single column on every viewport (chart, stats, trade,
+   recent), all in normal document flow — the order panel must never
+   pin or overlap, so it gets no grid-area span and no positioning. */
 .trd-main {
   display: grid;
   gap: 16px;
@@ -99,13 +100,13 @@
   padding: 14px 14px 8px;
   background: linear-gradient(
     180deg,
-    rgba(45, 212, 191, 0.1),
-    rgba(45, 212, 191, 0.02) 55%,
+    var(--glow-accent),
+    var(--accent-a02) 55%,
     var(--bg-elevated)
   );
   box-shadow:
-    0 0 0 1px rgba(45, 212, 191, 0.06),
-    0 10px 32px rgba(0, 0, 0, 0.35);
+    0 0 0 1px var(--accent-a06),
+    var(--shadow-3);
 }
 
 .trd-chart-panel-head {
@@ -141,13 +142,13 @@
 
 @keyframes trd-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.45);
+    box-shadow: 0 0 0 0 var(--accent-a45);
   }
   70% {
-    box-shadow: 0 0 0 7px rgba(45, 212, 191, 0);
+    box-shadow: 0 0 0 7px transparent;
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(45, 212, 191, 0);
+    box-shadow: 0 0 0 0 transparent;
   }
 }
 
@@ -262,8 +263,10 @@
 }
 
 .trd-root .trd-controls .side-toggle button:last-child.active {
-  background: var(--danger);
-  color: #fff;
+  /* Darker red: white on --danger (#f87171) is only 2.77:1, failing
+     even the 3:1 large-text bar; white on --danger-strong is 4.83:1. */
+  background: var(--danger-strong);
+  color: var(--on-danger);
 }
 
 .trd-root .trd-controls label {
@@ -376,36 +379,21 @@
   font-size: 1.05rem;
 }
 
-/* ---------------- Desktop: terminal two-column ---------------- */
+/* ---------------- Desktop: single-column terminal ---------------- */
+/* The order panel used to sit in a two-column grid area spanning the
+   chart+stats rows. It is taller than those rows, so it overflowed its
+   grid area and covered Recent trades while scrolling — and removing
+   `position: sticky` from it did not stop the reports of it pinning.
+   The Trade tab is therefore ONE column on every viewport now: chart,
+   stats, order panel, recent trades, all in normal document flow.
+   A plain block in normal flow cannot pin itself to the viewport or
+   overlap its siblings, by construction — there is no grid area to
+   overflow and no positioning on the panel at all. */
 
 @media (min-width: 860px) {
   .trd-main {
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-    grid-template-areas:
-      'chart trade'
-      'stats trade'
-      'recent recent';
-    align-items: start;
-  }
-
-  .trd-chart-panel {
-    grid-area: chart;
-  }
-
-  .trd-stats {
-    grid-area: stats;
-  }
-
-  .trd-trade-panel {
-    grid-area: trade;
-    /* NOTE: no position: sticky here. The panel is taller than the
-       chart+stats rows it spans, so a sticky panel overflowed its grid
-       area and covered the Recent trades section while scrolling —
-       scrolling over it felt "stuck". It now scrolls with the page. */
-  }
-
-  .trd-recent {
-    grid-area: recent;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
   }
 
   .trd-root .trd-stats .stats-row {
