@@ -192,7 +192,7 @@ export default function LaunchStudio({ wallet }: { wallet: WalletState | null })
       </p>
       {configsError && <p className="error">{configsError}</p>}
       {configs.length > 0 && (
-        <p className="muted">
+        <p className="muted config-line">
           {configs.length} launch configs available. Using{' '}
           <strong>
             Config #{picked?.id.toString() ?? '—'}

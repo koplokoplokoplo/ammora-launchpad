@@ -1,12 +1,38 @@
 :root {
   --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --mono: ui-monospace, 'SF Mono', Consolas, monospace;
-  color-scheme: light;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Dark DEX palette — one accent (teal), everything else neutral. */
+  --bg: #0a0e14;
+  --bg-elevated: #0e141d;
+  --surface: #111927;
+  --surface-2: #182234;
+  --surface-hover: #1d2939;
+  --border: #223042;
+  --border-strong: #31435a;
+  --text: #e6edf3;
+  --muted: #93a1b3;
+  --muted-2: #66788d;
+  --accent: #2dd4bf;
+  --accent-strong: #14b8a6;
+  --accent-ink: #052e2a;
+  --accent-dim: rgba(45, 212, 191, 0.12);
+  --accent-border: rgba(45, 212, 191, 0.35);
+  --danger: #f87171;
+  --danger-dim: rgba(248, 113, 113, 0.12);
+  --warn: #fbbf24;
+  --warn-dim: rgba(251, 191, 36, 0.12);
+  --success: #4ade80;
+  --success-dim: rgba(74, 222, 128, 0.12);
+  --info: #7aa2f7;
+  --info-dim: rgba(122, 162, 247, 0.12);
+
+  color-scheme: dark;
   font-family: var(--sans);
   font-size: 16px;
   line-height: 1.5;
-  color: #17251f;
-  background: #f4f7f5;
+  color: var(--text);
+  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -18,10 +44,12 @@
 
 body {
   margin: 0;
+  background: var(--bg);
+  color: var(--text);
 }
 
 a {
-  color: #0f766e;
+  color: var(--accent);
   text-decoration: none;
 }
 
@@ -36,4 +64,13 @@ button {
 input {
   font-family: inherit;
   font-size: 1rem;
+}
+
+::selection {
+  background: rgba(45, 212, 191, 0.35);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

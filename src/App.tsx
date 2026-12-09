@@ -34,7 +34,10 @@ export default function App() {
 
       <main>
         <section className="hero">
-          <h1>Launch tokens on GIWA Sepolia.</h1>
+          <p className="hero-eyebrow">Ammora · GIWA Sepolia testnet</p>
+          <h1>
+            Launch tokens on <span className="accent">GIWA Sepolia</span>.
+          </h1>
           <p>
             A launchpad built on the Ammora SDK: create a token on an Ammora
             launch curve, buy the first chunk atomically, and trade it — all
@@ -71,7 +74,14 @@ export default function App() {
       <footer className="footer">
         <p>
           Built with <code>@ammora-protocol/sdk 0.3.9</code> + viem.
-          Deployment slot <code>{DEPLOYMENT.slot}</code>.
+          Deployment slot <code>{DEPLOYMENT.slot}</code> ·{' '}
+          <a
+            href="https://givelaunch.vercel.app"
+            target="_blank"
+            rel="noreferrer"
+          >
+            givelaunch.vercel.app
+          </a>
         </p>
         <p className="muted">
           Launch factory{' '}

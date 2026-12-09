@@ -1,16 +1,31 @@
+/* ------------------------------------------------------------------ */
+/* Giverun Launchpad — dark DEX theme                                  */
+/* One accent (teal); neutral dark surfaces; readable at 390px+.       */
+/* ------------------------------------------------------------------ */
+
 .app {
-  max-width: 960px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 0 16px 48px;
 }
 
+/* ---------------- Topbar ---------------- */
+
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 16px 0;
-  border-bottom: 1px solid #d8e2dd;
+  padding: 14px 0;
+  margin: 0 -16px;
+  padding-left: 16px;
+  padding-right: 16px;
+  background: rgba(10, 14, 20, 0.88);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
 }
 
 .brand {
@@ -18,17 +33,19 @@
   align-items: center;
   gap: 10px;
   margin-right: auto;
+  min-width: 0;
 }
 
 .brand-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: #0f766e;
-  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+  color: var(--accent-ink);
   font-weight: 800;
   font-size: 1.15rem;
 }
@@ -36,100 +53,153 @@
 .brand-name {
   font-weight: 700;
   font-size: 1.15rem;
-  color: #0b3b36;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 .chain-badge {
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 3px 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: #e0f2ee;
-  color: #0f766e;
+  background: var(--accent-dim);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+  white-space: nowrap;
 }
 
 .topnav {
   display: flex;
-  gap: 16px;
+  gap: 4px;
 }
 
 .topnav a {
-  color: #33544c;
+  color: var(--muted);
   font-weight: 600;
+  font-size: 0.95rem;
+  padding: 6px 10px;
+  border-radius: 8px;
 }
+
+.topnav a:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+/* ---------------- Wallet bar ---------------- */
 
 .wallet-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   position: relative;
+  flex-wrap: wrap;
+}
+
+.wallet-connected {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .wallet-chip {
   font-family: var(--mono);
   font-size: 0.85rem;
-  background: #eef4f1;
-  border: 1px solid #d8e2dd;
-  padding: 6px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 7px 10px;
   border-radius: 8px;
 }
 
 .wallet-bal {
   font-size: 0.85rem;
-  color: #33544c;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .wallet-picker {
   position: absolute;
-  top: 110%;
+  top: calc(100% + 8px);
   right: 0;
-  z-index: 20;
-  background: #fff;
-  border: 1px solid #d8e2dd;
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  z-index: 40;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   padding: 6px;
-  min-width: 200px;
+  min-width: 220px;
 }
 
 .wallet-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border: none;
   background: none;
+  color: var(--text);
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: 8px;
   font-size: 0.95rem;
   text-align: left;
 }
 
-.wallet-option:hover {
-  background: #eef4f1;
+.wallet-option:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.wallet-option:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.wallet-option img {
+  border-radius: 50%;
 }
 
 .inline-error {
-  color: #b3261e;
+  color: var(--danger);
   font-size: 0.85rem;
+  max-width: 280px;
 }
 
+/* ---------------- Hero ---------------- */
+
 .hero {
-  padding: 36px 0 8px;
+  padding: 40px 0 8px;
+}
+
+.hero-eyebrow {
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
 }
 
 .hero h1 {
-  font-size: 2.1rem;
-  line-height: 1.15;
+  font-size: 2.2rem;
+  line-height: 1.12;
   margin: 0 0 12px;
-  color: #0b3b36;
+  color: var(--text);
+  letter-spacing: -0.02em;
+  max-width: 720px;
+}
+
+.hero h1 .accent {
+  color: var(--accent);
 }
 
 .hero p {
   margin: 0 0 16px;
   max-width: 720px;
-  color: #33544c;
+  color: var(--muted);
 }
 
 .notices {
@@ -138,36 +208,36 @@
   grid-template-columns: 1fr 1fr;
 }
 
-@media (max-width: 720px) {
-  .notices {
-    grid-template-columns: 1fr;
-  }
-}
-
 .notice {
   margin: 0;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: 12px;
   font-size: 0.92rem;
-  line-height: 1.45;
+  line-height: 1.5;
+}
+
+.notice strong {
+  color: inherit;
 }
 
 .notice-testnet {
-  background: #fef3c7;
-  border: 1px solid #f5d97e;
-  color: #6b4e00;
+  background: var(--warn-dim);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fde68a;
 }
 
 .notice-weth {
-  background: #e0f2ee;
-  border: 1px solid #9fd6cb;
-  color: #0b3b36;
+  background: var(--accent-dim);
+  border: 1px solid var(--accent-border);
+  color: #99f6e4;
 }
 
+/* ---------------- Cards & shared bits ---------------- */
+
 .card {
-  background: #fff;
-  border: 1px solid #d8e2dd;
-  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
   padding: 20px;
   margin-top: 20px;
 }
@@ -183,151 +253,284 @@
 .card h2 {
   margin: 0;
   font-size: 1.3rem;
-  color: #0b3b36;
+  color: var(--text);
+  letter-spacing: -0.01em;
 }
 
 .muted {
-  color: #5c726a;
+  color: var(--muted);
   font-size: 0.92rem;
 }
 
 .error {
-  color: #b3261e;
-  background: #fdecea;
-  border: 1px solid #f5c6c2;
+  color: #fecaca;
+  background: var(--danger-dim);
+  border: 1px solid rgba(248, 113, 113, 0.4);
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow-wrap: anywhere;
 }
 
 .step {
-  color: #0b3b36;
-  background: #e0f2ee;
-  border: 1px solid #9fd6cb;
+  color: #99f6e4;
+  background: var(--accent-dim);
+  border: 1px solid var(--accent-border);
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow-wrap: anywhere;
 }
 
 .success {
-  background: #e8f7ee;
-  border: 1px solid #9fd6a8;
-  color: #14532d;
+  background: var(--success-dim);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  color: #bbf7d0;
   padding: 12px 14px;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow-wrap: anywhere;
   word-break: break-all;
 }
 
+.success strong {
+  color: #dcfce7;
+}
+
+.config-line {
+  margin: 12px 0 0;
+}
+
+.config-line strong {
+  color: var(--text);
+}
+
+/* ---------------- Buttons ---------------- */
+
 .btn {
   border: none;
-  border-radius: 8px;
+  border-radius: 9px;
   padding: 9px 16px;
   font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .btn-primary {
-  background: #0f766e;
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #0d655e;
+  background: #5eead4;
 }
 
 .btn-ghost {
-  background: #eef4f1;
-  color: #0b3b36;
-  border: 1px solid #d8e2dd;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background: #e2ece8;
+  background: var(--surface-2);
+  border-color: var(--muted-2);
 }
+
+/* ---------------- Explorer: token cards ---------------- */
 
 .launch-list {
   list-style: none;
   margin: 16px 0 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
 }
 
 .launch-row {
   display: flex;
+  flex-direction: column;
   gap: 12px;
-  justify-content: space-between;
-  align-items: flex-start;
-  border: 1px solid #e3ebe7;
-  border-radius: 10px;
-  padding: 12px 14px;
-  flex-wrap: wrap;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.launch-row:hover {
+  border-color: var(--border-strong);
 }
 
 .launch-main {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
   min-width: 0;
+  flex: 1;
+}
+
+.launch-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .launch-name {
   font-weight: 700;
-  color: #0b3b36;
+  font-size: 1.05rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .launch-symbol {
-  color: #5c726a;
+  color: var(--muted);
   font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.launch-price-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.launch-price {
+  font-family: var(--mono);
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.launch-price-unit {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.launch-mcap {
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.launch-mcap strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.launch-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.progress {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-strong), var(--accent));
+  transition: width 0.3s ease;
+}
+
+.progress-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .launch-meta,
 .launch-reserves {
   font-size: 0.85rem;
-  color: #5c726a;
+  color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+.launch-meta a,
+.launch-reserves a {
+  color: var(--accent);
 }
 
 .status {
   display: inline-block;
+  flex: 0 0 auto;
   width: fit-content;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  padding: 2px 8px;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
   border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
 }
 
 .status-1 {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-dim);
+  color: var(--success);
+  border-color: rgba(74, 222, 128, 0.35);
 }
 
 .status-2 {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warn-dim);
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.35);
 }
 
 .status-3 {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: var(--info-dim);
+  color: var(--info);
+  border-color: rgba(122, 162, 247, 0.35);
 }
 
 .status-0 {
-  background: #f1f5f9;
-  color: #475569;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--muted);
+  border-color: var(--border);
 }
 
 .launch-actions {
   display: flex;
   gap: 8px;
 }
+
+.launch-actions .btn {
+  flex: 1;
+}
+
+.launch-actions .btn-primary {
+  flex: 1.4;
+}
+
+.empty-state {
+  margin: 20px 0 4px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--bg-elevated);
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  font-size: 0.95rem;
+}
+
+/* ---------------- Launch Studio form ---------------- */
 
 .form-grid {
   display: grid;
@@ -342,7 +545,7 @@
   gap: 6px;
   font-size: 0.9rem;
   font-weight: 600;
-  color: #33544c;
+  color: var(--muted);
 }
 
 .form-grid label.span-2 {
@@ -353,9 +556,26 @@
 .trade-token-row input,
 .trade-controls input {
   padding: 10px 12px;
-  border: 1px solid #cbd8d2;
-  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
   width: 100%;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.form-grid input::placeholder,
+.trade-token-row input::placeholder,
+.trade-controls input::placeholder {
+  color: var(--muted-2);
+}
+
+.form-grid input:focus,
+.trade-token-row input:focus,
+.trade-controls input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim);
 }
 
 .balance-row {
@@ -375,6 +595,8 @@
   flex-wrap: wrap;
 }
 
+/* ---------------- Trade panel ---------------- */
+
 .trade-token-row {
   display: flex;
   gap: 10px;
@@ -383,12 +605,14 @@
 
 .trade-token-row input {
   flex: 1;
+  min-width: 0;
 }
 
 .trade-token-info {
   margin-top: 10px;
   font-size: 0.85rem;
   overflow-wrap: anywhere;
+  color: var(--muted);
 }
 
 .trade-controls {
@@ -405,40 +629,49 @@
   gap: 6px;
   font-size: 0.9rem;
   font-weight: 600;
-  color: #33544c;
+  color: var(--muted);
   flex: 1;
   min-width: 180px;
 }
 
 .side-toggle {
   display: flex;
-  border: 1px solid #cbd8d2;
-  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
   overflow: hidden;
 }
 
 .side-toggle button {
   border: none;
-  background: #fff;
+  background: transparent;
   padding: 10px 18px;
   font-weight: 700;
   cursor: pointer;
-  color: #33544c;
+  color: var(--muted);
+}
+
+.side-toggle button:hover {
+  color: var(--text);
 }
 
 .side-toggle button.active {
-  background: #0f766e;
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .quote-box {
   margin-top: 16px;
-  border: 1px solid #d8e2dd;
-  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
   padding: 14px;
   display: grid;
   gap: 6px;
-  background: #f8fbfa;
+  background: var(--bg-elevated);
+  color: var(--muted);
+}
+
+.quote-box strong {
+  color: var(--text);
 }
 
 .quote-box .btn {
@@ -446,17 +679,263 @@
   justify-self: start;
 }
 
+/* ---------------- New shared classes (other workstreams) ---------------- */
+
+/* Filter chips (e.g. token list filters). */
+.chip-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.chip {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip:hover {
+  color: var(--text);
+  border-color: var(--muted-2);
+}
+
+.chip.active {
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+/* Wrap-ETH helper box (TradePanel). */
+.wrap-buy-box {
+  margin-top: 16px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-dim);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  color: #99f6e4;
+  font-size: 0.92rem;
+}
+
+.wrap-buy-box .btn {
+  justify-self: start;
+}
+
+/* Low-balance warning inline with balances. */
+.balance-alert {
+  color: #fde68a;
+  background: var(--warn-dim);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 0.88rem;
+}
+
+/* Generic inline wrapper for error / hint text next to controls. */
+.inline-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+/* Recent trades list. */
+.recent-trades {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.trade-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.88rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.trade-item strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Chart container. */
+.chart-wrap {
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  padding: 12px;
+  min-height: 180px;
+}
+
+.chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 0.95rem;
+}
+
+/* Stat tiles (price / mcap / volume / holders). */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.stat {
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stat-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.stat-value {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stat-pos {
+  color: var(--success);
+}
+
+.stat-neg {
+  color: var(--danger);
+}
+
+/* ---------------- Footer ---------------- */
+
 .footer {
   margin-top: 28px;
   padding-top: 16px;
-  border-top: 1px solid #d8e2dd;
+  border-top: 1px solid var(--border);
   font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.footer p {
+  margin: 0 0 8px;
 }
 
 .footer code {
   font-family: var(--mono);
   font-size: 0.85rem;
-  background: #eef4f1;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   padding: 1px 5px;
   border-radius: 4px;
+  color: var(--text);
+}
+
+/* ---------------- Responsive ---------------- */
+
+@media (max-width: 720px) {
+  .notices {
+    grid-template-columns: 1fr;
+  }
+
+  .hero {
+    padding-top: 28px;
+  }
+
+  .hero h1 {
+    font-size: 1.7rem;
+  }
+
+  .launch-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    gap: 10px;
+  }
+
+  .brand-name {
+    font-size: 1.05rem;
+  }
+
+  .chain-badge {
+    display: none;
+  }
+
+  .topnav {
+    order: 3;
+    width: 100%;
+  }
+
+  .wallet-bar {
+    margin-left: auto;
+  }
+
+  .wallet-bal {
+    display: none;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-grid label.span-2 {
+    grid-column: span 1;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .trade-token-row {
+    flex-direction: column;
+  }
+
+  .trade-token-row .btn {
+    align-self: stretch;
+  }
+
+  .launch-actions .btn {
+    padding: 9px 10px;
+  }
+
+  .stats-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }

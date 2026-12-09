@@ -87,7 +87,7 @@ export default function WalletBar({
   return (
     <div className="wallet-bar">
       {wallet ? (
-        <>
+        <div className="wallet-connected">
           <span className="wallet-chip" title={wallet.address}>
             {wallet.address.slice(0, 6)}…{wallet.address.slice(-4)}
           </span>
@@ -101,7 +101,7 @@ export default function WalletBar({
           <button className="btn btn-ghost" onClick={onDisconnect}>
             Disconnect
           </button>
-        </>
+        </div>
       ) : (
         <button className="btn btn-primary" onClick={openPicker} disabled={busy}>
           {busy ? 'Looking for wallets…' : 'Connect wallet'}

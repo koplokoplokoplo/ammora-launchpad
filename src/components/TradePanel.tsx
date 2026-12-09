@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
-import { formatUnits, isAddress, parseEther, parseUnits } from 'viem'
+import { formatEther, formatUnits, isAddress, parseEther, parseUnits } from 'viem'
 import {
   WETH,
   executeTrade,
   explorerAddress,
   explorerTx,
   getCurveState,
+  getEthBalance,
   getPublicClient,
   getWethBalance,
   prepareTrade,
+  wrapEthTx,
 } from '../lib/ammora'
 import type { LaunchInfo, TradeQuote } from '../lib/ammora'
 import type { WalletState } from './WalletBar'
 import { erc20Abi } from 'viem'
 import { FACTORY } from '../lib/ammora'
+import PriceChart from './PriceChart'
+import TokenStats from './TokenStats'
+import RecentTrades from './RecentTrades'
 
 interface TokenSelection {
   token: `0x${string}`
@@ -22,7 +27,11 @@ interface TokenSelection {
   symbol: string
   decimals: number
   status: number
+  launchBlock?: bigint
 }
+
+const BUY_CHIPS = ['0.0001', '0.001', '0.01']
+const SELL_CHIPS = [25, 50, 75, 100]
 
 export default function TradePanel({
   wallet,
@@ -35,6 +44,7 @@ export default function TradePanel({
   const [manualAddress, setManualAddress] = useState('')
   const [side, setSide] = useState<'buy' | 'sell'>('buy')
   const [amount, setAmount] = useState('0.0001')
+  const [activeChip, setActiveChip] = useState<string | null>(null)
   const [quote, setQuote] = useState<TradeQuote | null>(null)
   const [quoteError, setQuoteError] = useState('')
   const [quoting, setQuoting] = useState(false)
@@ -42,6 +52,7 @@ export default function TradePanel({
   const [step, setStep] = useState('')
   const [error, setError] = useState('')
   const [txHash, setTxHash] = useState('')
+  const [ethBalance, setEthBalance] = useState<bigint | null>(null)
   const [wethBalance, setWethBalance] = useState<bigint | null>(null)
   const [tokenBalance, setTokenBalance] = useState<bigint | null>(null)
 
@@ -54,18 +65,39 @@ export default function TradePanel({
         symbol: selected.symbol,
         decimals: selected.decimals,
         status: selected.status,
+        launchBlock: selected.blockNumber,
       })
       setQuote(null)
       setTxHash('')
+      setActiveChip(null)
     }
   }, [selected])
+
+  const refreshBalances = async () => {
+    if (!wallet || !token) return
+    const client = getPublicClient()
+    const [e, w, t] = await Promise.all([
+      getEthBalance(wallet.address, client),
+      getWethBalance(wallet.address, client),
+      client.readContract({
+        address: token.token,
+        abi: erc20Abi,
+        functionName: 'balanceOf',
+        args: [wallet.address],
+      }),
+    ])
+    setEthBalance(e)
+    setWethBalance(w as bigint)
+    setTokenBalance(t as bigint)
+  }
 
   useEffect(() => {
     if (!wallet || !token) return
     let cancelled = false
     const load = async () => {
       const client = getPublicClient()
-      const [w, t] = await Promise.all([
+      const [e, w, t] = await Promise.all([
+        getEthBalance(wallet.address, client),
         getWethBalance(wallet.address, client),
         client.readContract({
           address: token.token,
@@ -75,6 +107,7 @@ export default function TradePanel({
         }),
       ])
       if (!cancelled) {
+        setEthBalance(e)
         setWethBalance(w as bigint)
         setTokenBalance(t as bigint)
       }
@@ -83,6 +116,7 @@ export default function TradePanel({
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wallet, token])
 
   const amountRaw = useMemo(() => {
@@ -95,6 +129,52 @@ export default function TradePanel({
       return 0n
     }
   }, [amount, side, token])
+
+  // --- Upfront inline checks: never let the user reach a doomed submit. ---
+  const blockReason = useMemo((): string | null => {
+    if (!wallet) return 'Connect your wallet to trade.'
+    if (!token) return 'Select or load a token first.'
+    if (token.status !== 1)
+      return 'This token is not Active — it cannot be traded here.'
+    if (amountRaw <= 0n) return 'Enter an amount greater than 0.'
+    // Fail closed: while the balances are still unknown (RPC read pending
+    // or failed), do not let the user reach a submit that may be doomed.
+    if (side === 'buy' && (wethBalance === null || ethBalance === null))
+      return 'Checking your balances…'
+    if (side === 'sell' && tokenBalance === null)
+      return 'Checking your balances…'
+    if (
+      side === 'buy' &&
+      wethBalance !== null &&
+      ethBalance !== null &&
+      amountRaw > wethBalance + ethBalance
+    )
+      return 'Buy amount exceeds your WETH + ETH balances — top up GIWA Sepolia ETH.'
+    if (
+      side === 'sell' &&
+      tokenBalance !== null &&
+      amountRaw > tokenBalance
+    )
+      return 'Sell amount exceeds your token balance.'
+    return null
+  }, [wallet, token, amountRaw, side, wethBalance, ethBalance, tokenBalance])
+
+  // Wrap & Buy state (buy side only).
+  const shortfall =
+    side === 'buy' && token && wethBalance !== null && amountRaw > wethBalance
+      ? amountRaw - wethBalance
+      : 0n
+  const needsWrap = side === 'buy' && amountRaw > 0n && shortfall > 0n
+  // True only once the ETH balance is known and is below the shortfall.
+  const wrapBlocked =
+    needsWrap && ethBalance !== null && ethBalance < shortfall
+
+  // The exact failure from 2026-12-09 (VLQY buy 0x7512c9eb… reverted on
+  // 0 WETH despite an approval): surface it prominently, with a wrap
+  // action right there, before the user can submit.
+  const showZeroWethAlert =
+    wallet !== null && token !== null && side === 'buy' && wethBalance === 0n
+  const wrapAlertAmount = amountRaw > 0n ? amountRaw : parseEther('0.001')
 
   const loadByAddress = async () => {
     const addr = manualAddress.trim()
@@ -139,6 +219,7 @@ export default function TradePanel({
       })
       setQuote(null)
       setTxHash('')
+      setActiveChip(null)
     } catch (e) {
       setQuoteError(e instanceof Error ? e.message : 'Failed to load token.')
     } finally {
@@ -146,6 +227,50 @@ export default function TradePanel({
     }
   }
 
+  // Auto-quote (debounced ~500ms): amount / side / token changes fetch a
+  // fresh quote automatically. No "Get quote" click is required to proceed.
+  useEffect(() => {
+    if (!wallet || !token || amountRaw <= 0n || token.status !== 1) {
+      setQuote(null)
+      setQuoting(false)
+      return
+    }
+    let cancelled = false
+    // Clear the stale quote immediately so a changed amount can never be
+    // executed against an old quote.
+    setQuote(null)
+    setQuoting(true)
+    const t = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const q = await prepareTrade({
+            curve: token.curve,
+            tokenIn: side === 'buy' ? WETH : token.token,
+            amountInRaw: amountRaw,
+            payer: wallet.address,
+            slippageBps: 100,
+          })
+          if (!cancelled) {
+            setQuote(q)
+            setQuoteError('')
+          }
+        } catch (e) {
+          if (!cancelled) {
+            setQuote(null)
+            setQuoteError(e instanceof Error ? e.message : 'Quote failed.')
+          }
+        } finally {
+          if (!cancelled) setQuoting(false)
+        }
+      })()
+    }, 500)
+    return () => {
+      cancelled = true
+      window.clearTimeout(t)
+    }
+  }, [amount, amountRaw, side, token, wallet])
+
+  // Manual refresh affordance only — quoting already happens automatically.
   const getQuote = async () => {
     if (!wallet || !token || amountRaw <= 0n) {
       setQuoteError('Enter an amount greater than 0.')
@@ -170,22 +295,86 @@ export default function TradePanel({
     }
   }
 
+  // Poll the WETH balance until it reaches `target` (same pattern as
+  // LaunchStudio: up to ~15 x 2s — RPC backends can serve stale reads).
+  const pollWethUntil = async (target: bigint): Promise<boolean> => {
+    if (!wallet) return false
+    const client = getPublicClient()
+    for (let i = 0; i < 15; i++) {
+      const now = await getWethBalance(wallet.address, client)
+      setWethBalance(now)
+      if (now >= target) return true
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+    return false
+  }
+
+  // Standalone wrap used by the zero-WETH alert.
+  const wrapOnly = async (amt: bigint) => {
+    if (!wallet || amt <= 0n) return
+    if ((ethBalance ?? 0n) < amt) {
+      setError('Not enough ETH to wrap — top up GIWA Sepolia ETH')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setStep('Wrapping…')
+    try {
+      const before = wethBalance ?? 0n
+      const tx = wrapEthTx(amt)
+      const hash = await wallet.walletClient.sendTransaction({
+        account: wallet.address,
+        chain: wallet.walletClient.chain,
+        to: tx.to,
+        data: tx.data,
+        value: tx.value,
+      })
+      setStep(`Wrapping… tx ${hash}`)
+      await getPublicClient().waitForTransactionReceipt({ hash })
+      const ok = await pollWethUntil(before + amt)
+      if (!ok) {
+        throw new Error(
+          'WETH balance did not update after wrapping — please wait a moment and try again.',
+        )
+      }
+      await refreshBalances()
+      setStep(`Wrapped ${formatEther(amt)} ETH into WETH.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Wrap failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const execute = async () => {
-    if (!wallet || !token || !quote) return
+    if (!wallet || !token || blockReason) return
     setBusy(true)
     setError('')
     setStep('')
     setTxHash('')
     try {
+      let q = quote
+      if (!q) {
+        setStep('Quoting…')
+        q = await prepareTrade({
+          curve: token.curve,
+          tokenIn: side === 'buy' ? WETH : token.token,
+          amountInRaw: amountRaw,
+          payer: wallet.address,
+          slippageBps: 100,
+        })
+        setQuote(q)
+      }
       const hash = await executeTrade(
         wallet.walletClient,
         wallet.address,
-        quote.prepared,
+        q.prepared,
         setStep,
       )
       setTxHash(hash)
       setStep('Swap confirmed!')
       setQuote(null)
+      await refreshBalances()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Swap failed.')
     } finally {
@@ -193,9 +382,84 @@ export default function TradePanel({
     }
   }
 
+  const wrapAndBuy = async () => {
+    if (!wallet || !token || blockReason || !needsWrap) return
+    if (wrapBlocked) {
+      setError('Not enough ETH to wrap — top up GIWA Sepolia ETH')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setStep('Wrapping shortfall…')
+    setTxHash('')
+    try {
+      // (a) Wrap exactly the shortfall from native ETH.
+      const tx = wrapEthTx(shortfall)
+      const hash = await wallet.walletClient.sendTransaction({
+        account: wallet.address,
+        chain: wallet.walletClient.chain,
+        to: tx.to,
+        data: tx.data,
+        value: tx.value,
+      })
+      await getPublicClient().waitForTransactionReceipt({ hash })
+      const covered = await pollWethUntil(amountRaw)
+      if (!covered) {
+        throw new Error(
+          'WETH balance did not update after wrapping — please wait a moment and try again.',
+        )
+      }
+      await refreshBalances()
+      // (b) Then run the normal trade execution.
+      setStep('Wrap confirmed — swapping…')
+      let q = quote
+      if (!q) {
+        q = await prepareTrade({
+          curve: token.curve,
+          tokenIn: WETH,
+          amountInRaw: amountRaw,
+          payer: wallet.address,
+          slippageBps: 100,
+        })
+        setQuote(q)
+      }
+      const swapHash = await executeTrade(
+        wallet.walletClient,
+        wallet.address,
+        q.prepared,
+        setStep,
+      )
+      setTxHash(swapHash)
+      setStep('Swap confirmed!')
+      setQuote(null)
+      await refreshBalances()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Swap failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const applyBuyChip = (value: string) => {
+    setAmount(value)
+    setActiveChip(`buy-${value}`)
+  }
+
+  const applySellChip = (pct: number) => {
+    if (!token || tokenBalance === null) return
+    const amt =
+      pct === 100 ? tokenBalance : (tokenBalance * BigInt(pct)) / 100n
+    setAmount(formatUnits(amt, token.decimals))
+    setActiveChip(`sell-${pct}`)
+  }
+
   const outDecimals = side === 'buy' ? token?.decimals ?? 9 : 18
   const inLabel = side === 'buy' ? 'WETH' : token?.symbol || 'token'
   const outLabel = side === 'buy' ? token?.symbol || 'token' : 'WETH'
+  const launchBlockProps =
+    token?.launchBlock !== undefined
+      ? { launchBlock: token.launchBlock }
+      : {}
 
   return (
     <section className="card" id="trade">
@@ -247,8 +511,57 @@ export default function TradePanel({
               : tokenBalance !== null
                 ? `${formatUnits(tokenBalance, token.decimals)} ${token.symbol}`
                 : '—'}
+            {ethBalance !== null &&
+              ` · ${Number(formatEther(ethBalance)).toFixed(4)} ETH`}
           </span>
         </div>
+      )}
+      {showZeroWethAlert && token && (
+        <div className="balance-alert">
+          <div className="wrap-buy-box">
+            <strong>WETH kamu 0 — wrap dulu</strong>
+            <p className="muted">
+              You hold 0 WETH, so a buy would revert even with an approval.
+              Wrap some ETH into WETH first — trades settle in WETH.
+            </p>
+            <button
+              className="btn btn-primary"
+              onClick={() => void wrapOnly(wrapAlertAmount)}
+              disabled={
+                busy ||
+                (ethBalance !== null && ethBalance < wrapAlertAmount)
+              }
+            >
+              {busy
+                ? 'Working…'
+                : `Wrap ${formatEther(wrapAlertAmount)} ETH → WETH`}
+            </button>
+            {ethBalance !== null && ethBalance < wrapAlertAmount && (
+              <p className="error">
+                Not enough ETH to wrap — top up GIWA Sepolia ETH
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+      {token && (
+        <TokenStats
+          token={token.token}
+          curve={token.curve}
+          decimals={token.decimals}
+          symbol={token.symbol}
+          status={token.status}
+          {...launchBlockProps}
+        />
+      )}
+      {token && (
+        <PriceChart
+          token={token.token}
+          curve={token.curve}
+          decimals={token.decimals}
+          symbol={token.symbol}
+          {...launchBlockProps}
+        />
       )}
       <div className="trade-controls">
         <div className="side-toggle">
@@ -257,6 +570,7 @@ export default function TradePanel({
             onClick={() => {
               setSide('buy')
               setQuote(null)
+              setActiveChip(null)
             }}
           >
             Buy
@@ -266,6 +580,7 @@ export default function TradePanel({
             onClick={() => {
               setSide('sell')
               setQuote(null)
+              setActiveChip(null)
             }}
           >
             Sell
@@ -275,19 +590,53 @@ export default function TradePanel({
           Amount ({inLabel})
           <input
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              setAmount(e.target.value)
+              setActiveChip(null)
+            }}
             inputMode="decimal"
             placeholder={side === 'buy' ? '0.0001' : '1000'}
           />
         </label>
+        {side === 'buy' ? (
+          <div className="chip-row">
+            {BUY_CHIPS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`chip${activeChip === `buy-${value}` ? ' active' : ''}`}
+                onClick={() => applyBuyChip(value)}
+                disabled={!token || busy}
+              >
+                {value} WETH
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="chip-row">
+            {SELL_CHIPS.map((pct) => (
+              <button
+                key={pct}
+                type="button"
+                className={`chip${activeChip === `sell-${pct}` ? ' active' : ''}`}
+                onClick={() => applySellChip(pct)}
+                disabled={!token || busy || tokenBalance === null || tokenBalance === 0n}
+              >
+                {pct === 100 ? 'MAX' : `${pct}%`}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           className="btn btn-ghost"
           onClick={() => void getQuote()}
-          disabled={!wallet || !token || quoting || token.status !== 1}
+          disabled={!wallet || !token || quoting || busy || token.status !== 1}
+          title="Quotes refresh automatically — this just fetches a fresh one now"
         >
-          {quoting ? 'Quoting…' : 'Get quote'}
+          {quoting ? 'Quoting…' : 'Refresh quote'}
         </button>
       </div>
+      {quoting && <p className="muted">Quoting…</p>}
       {quoteError && <p className="error">{quoteError}</p>}
       {quote && token && (
         <div className="quote-box">
@@ -306,13 +655,38 @@ export default function TradePanel({
             {formatUnits(quote.feeRaw, side === 'buy' ? 18 : token.decimals)}{' '}
             {side === 'buy' ? 'WETH' : token.symbol}
           </div>
-          <button
-            className="btn btn-primary"
-            onClick={() => void execute()}
-            disabled={!wallet || busy}
-          >
-            {busy ? 'Working…' : `${side === 'buy' ? 'Buy' : 'Sell'} now`}
-          </button>
+        </div>
+      )}
+      {token && (
+        <div className="actions">
+          {needsWrap ? (
+            wrapBlocked ? (
+              <p className="error">
+                Not enough ETH to wrap — top up GIWA Sepolia ETH
+              </p>
+            ) : (
+              <button
+                className="btn btn-primary"
+                onClick={() => void wrapAndBuy()}
+                disabled={!wallet || busy || quoting || blockReason !== null || ethBalance === null}
+              >
+                {busy ? 'Working…' : 'Wrap & Buy'}
+              </button>
+            )
+          ) : (
+            <button
+              className="btn btn-primary"
+              onClick={() => void execute()}
+              disabled={!wallet || busy || quoting || blockReason !== null}
+            >
+              {busy
+                ? 'Working…'
+                : quoting
+                  ? 'Quoting…'
+                  : `${side === 'buy' ? 'Buy' : 'Sell'} now`}
+            </button>
+          )}
+          {blockReason && <p className="error">{blockReason}</p>}
         </div>
       )}
       {step && <p className="step">{step}</p>}
@@ -324,6 +698,15 @@ export default function TradePanel({
             {txHash}
           </a>
         </p>
+      )}
+      {token && (
+        <RecentTrades
+          token={token.token}
+          curve={token.curve}
+          decimals={token.decimals}
+          symbol={token.symbol}
+          {...launchBlockProps}
+        />
       )}
       {!wallet && <p className="muted">Connect your wallet to trade.</p>}
     </section>
