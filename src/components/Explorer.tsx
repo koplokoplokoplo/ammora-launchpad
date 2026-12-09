@@ -111,6 +111,12 @@ export default function Explorer({
   const [loading, setLoading] = useState(false)
   const [loadPhase, setLoadPhase] = useState('')
   const [error, setError] = useState('')
+  // Block to resume the factory scan from for the next page, or null
+  // when the deployment start was reached (no more pages). The scan
+  // only ever shows the newest page by itself, so without paging older
+  // launches vanished as the window slid forward (IQ/MGT/CPT, Dec 10).
+  const [resumeFrom, setResumeFrom] = useState<bigint | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [refreshing, setRefreshing] = useState<Record<string, boolean>>({})
   // totalSupply per token (one extra erc20 read per card); null = unreadable.
   const [supplies, setSupplies] = useState<Record<string, bigint | null>>({})
@@ -122,70 +128,122 @@ export default function Explorer({
   const [sortKey, setSortKey] = useState<SortKey>('mcap')
   const [statusFilter, setStatusFilter] = useState<'all' | '1' | '3'>('all')
 
+  // Enrichment shared by the first load and "Load more": totalSupply for
+  // market cap, and the last trade price for graduated cards (their
+  // curves hold no reserves and no live price).
+  const enrich = useCallback(async (list: LaunchInfo[]) => {
+    const client = getPublicClient()
+    const nextSupplies: Record<string, bigint | null> = {}
+    for (const l of list) {
+      if (l.totalSupply !== undefined) nextSupplies[l.token] = l.totalSupply
+    }
+    const missing = list.filter((l) => l.totalSupply === undefined)
+    if (missing.length > 0) {
+      setLoadPhase('Reading token supplies…')
+      const results = await Promise.allSettled(
+        missing.map((l) =>
+          client.readContract({
+            address: l.token,
+            abi: erc20Abi,
+            functionName: 'totalSupply',
+          }),
+        ),
+      )
+      results.forEach((r, i) => {
+        nextSupplies[missing[i].token] =
+          r.status === 'fulfilled' ? (r.value as bigint) : null
+      })
+    }
+    setSupplies((prev) => ({ ...prev, ...nextSupplies }))
+    const graduated = list.filter((l) => l.status === 3)
+    if (graduated.length > 0) {
+      setLoadPhase('Reading last trade prices for graduated tokens…')
+      const priced = await Promise.all(
+        graduated.map(async (l) => {
+          const p = await fetchLastTradePrice(
+            l.token,
+            l.curve,
+            l.decimals,
+            l.blockNumber,
+          ).catch(() => null)
+          return [l.token, p] as const
+        }),
+      )
+      setLastPrices((prev) => {
+        const next = { ...prev }
+        for (const [token, p] of priced) {
+          if (p !== null) next[token] = p
+        }
+        return next
+      })
+    }
+  }, [])
+
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
       setLoadPhase('Scanning launch events…')
-      const list = await fetchLaunches(12)
+      const { launches: list, resumeFrom: next } = await fetchLaunches(12)
       setLaunches(list)
+      setResumeFrom(next)
       // totalSupply usually already came with the multicall inside
       // fetchLaunches; only read the ones that are missing, so the
       // market-cap step costs nothing extra on the fast path.
-      const client = getPublicClient()
-      const nextSupplies: Record<string, bigint | null> = {}
-      for (const l of list) {
-        if (l.totalSupply !== undefined) nextSupplies[l.token] = l.totalSupply
-      }
-      const missing = list.filter((l) => l.totalSupply === undefined)
-      if (missing.length > 0) {
-        setLoadPhase('Reading token supplies…')
-        const results = await Promise.allSettled(
-          missing.map((l) =>
-            client.readContract({
-              address: l.token,
-              abi: erc20Abi,
-              functionName: 'totalSupply',
-            }),
-          ),
-        )
-        results.forEach((r, i) => {
-          nextSupplies[missing[i].token] =
-            r.status === 'fulfilled' ? (r.value as bigint) : null
-        })
-      }
-      setSupplies(nextSupplies)
-      // Graduated curves have no live price: fetch each one's last
-      // trade price so the card shows a real final price, not "—".
-      const graduated = list.filter((l) => l.status === 3)
-      if (graduated.length > 0) {
-        setLoadPhase('Reading last trade prices for graduated tokens…')
-        const priced = await Promise.all(
-          graduated.map(async (l) => {
-            const p = await fetchLastTradePrice(
-              l.token,
-              l.curve,
-              l.decimals,
-              l.blockNumber,
-            ).catch(() => null)
-            return [l.token, p] as const
-          }),
-        )
-        setLastPrices((prev) => {
-          const next = { ...prev }
-          for (const [token, p] of priced) {
-            if (p !== null) next[token] = p
-          }
-          return next
-        })
-      }
+      await enrich(list)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load launches.')
     } finally {
       setLoading(false)
       setLoadPhase('')
     }
-  }, [])
+  }, [enrich])
+
+  // Append the next page of older launches. The resume block is
+  // inclusive, so the exclude set keeps already-loaded tokens from
+  // coming back; a page can come back empty when its oldest block only
+  // held already-loaded launches, so retry a couple of times before
+  // giving up on that page.
+  const loadMore = useCallback(async () => {
+    if (loadingMore || resumeFrom === null) return
+    setLoadingMore(true)
+    setError('')
+    try {
+      let cursor: bigint | null = resumeFrom
+      for (let attempt = 0; attempt < 3 && cursor !== null; attempt++) {
+        setLoadPhase('Scanning older launch events…')
+        const exclude = new Set(
+          launches.map((l) => l.token.toLowerCase()),
+        )
+        const { launches: page, resumeFrom: next } = await fetchLaunches(
+          12,
+          { beforeBlock: cursor, exclude },
+        )
+        cursor = next
+        if (page.length > 0) {
+          const fresh = page.filter(
+            (l) =>
+              !launches.some(
+                (old) => old.token.toLowerCase() === l.token.toLowerCase(),
+              ),
+          )
+          if (fresh.length > 0) {
+            setLaunches((prev) => [...prev, ...fresh])
+            await enrich(fresh)
+            break
+          }
+        }
+      }
+      setResumeFrom(cursor)
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : 'Failed to load older launches.',
+      )
+    } finally {
+      setLoadingMore(false)
+      setLoadPhase('')
+    }
+  }, [enrich, launches, loadingMore, resumeFrom])
 
   useEffect(() => {
     void load()
@@ -364,6 +422,8 @@ export default function Explorer({
       {!loading && launches.length > 0 && visible.length === 0 && (
         <p className="empty-state">
           No launches match this search / filter.
+          {resumeFrom !== null &&
+            ' Search covers loaded launches only — load more below to search older ones.'}
         </p>
       )}
       <ul className="xpl-grid">
@@ -476,6 +536,31 @@ export default function Explorer({
           )
         })}
       </ul>
+      {launches.length > 0 && !loading && (
+        <div className="xpl-more">
+          {resumeFrom !== null ? (
+            <>
+              <button
+                className="btn btn-ghost"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore
+                  ? (loadPhase || 'Loading…')
+                  : 'Load more launches'}
+              </button>
+              <p className="muted">
+                Showing {launches.length} newest launches — older ones load
+                on demand.
+              </p>
+            </>
+          ) : (
+            <p className="muted">
+              Showing all {launches.length} launches found on the factory.
+            </p>
+          )}
+        </div>
+      )}
     </section>
   )
 }

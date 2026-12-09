@@ -579,8 +579,9 @@ function parseMetadataURI(
 
 export async function fetchLaunches(
   limit = 12,
+  opts: { beforeBlock?: bigint; exclude?: Set<string> } = {},
   client: PublicClient = getPublicClient(),
-): Promise<LaunchInfo[]> {
+): Promise<{ launches: LaunchInfo[]; resumeFrom: bigint | null }> {
   const latest = await client.getBlockNumber()
   // Scan backwards in 9,999-block chunks (RPC caps eth_getLogs at 10,000).
   // Accumulate across chunks until `limit` launches are found (or the
@@ -590,7 +591,17 @@ export async function fetchLaunches(
   // window slid past them — IQ / MGT / CPT disappeared from the site
   // overnight for exactly this reason (verified live 2026-12-10 03:00
   // WIB: 4 launches shown, 0 graduated, IQ/MGT/CPT unsearchable).
-  let fromBlock = latest
+  //
+  // Paging: `beforeBlock` resumes the scan at (and including) the given
+  // block, and `exclude` skips tokens already loaded, so a "Load more"
+  // button can walk the whole factory history instead of the newest
+  // page going stale. `resumeFrom` is the block to resume from, or null
+  // when the deployment start was reached (no more pages). The resume
+  // block is inclusive: a launch sharing that block with the page's
+  // oldest launch is re-scanned, but the exclude set keeps it from
+  // being added twice.
+  const exclude = opts.exclude ?? new Set<string>()
+  let fromBlock = opts.beforeBlock ?? latest
   let logs: {
     args: {
       token?: Address
@@ -612,7 +623,10 @@ export async function fetchLaunches(
       fromBlock,
       toBlock,
     })) as unknown as typeof logs
-    logs = [...logs, ...chunk]
+    for (const log of chunk) {
+      const token = log.args.token?.toLowerCase()
+      if (token && !exclude.has(token)) logs.push(log)
+    }
   }
   // Chunks were scanned newest-first; restore chronological order so the
   // newest `limit` launches are taken below.
@@ -651,7 +665,15 @@ export async function fetchLaunches(
       if (info) infos.push(info)
     }
   }
-  return infos
+  // null = the scan reached the deployment start: there are no more pages.
+  // Otherwise resume from the page's oldest launch block (inclusive).
+  const resumeFrom =
+    fromBlock <= START_BLOCK
+      ? null
+      : newest.length > 0
+        ? newest[newest.length - 1].blockNumber
+        : null
+  return { launches: infos, resumeFrom }
 }
 
 type LaunchLog = {
