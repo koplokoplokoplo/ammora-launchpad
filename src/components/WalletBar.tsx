@@ -56,9 +56,15 @@ export default function WalletBar({
     }
     void load()
     const t = window.setInterval(() => void load(), 30_000)
+    // The Trade tab reloads balances right after a trade settles
+    // instead of waiting for the 30s tick (GIWA reads lag for
+    // several blocks after a receipt).
+    const onRefresh = () => void load()
+    window.addEventListener('givelaunch:refresh-balances', onRefresh)
     return () => {
       cancelled = true
       window.clearInterval(t)
+      window.removeEventListener('givelaunch:refresh-balances', onRefresh)
     }
   }, [wallet])
 
@@ -137,6 +143,15 @@ export default function WalletBar({
               ? `${Number(formatEther(weth)).toFixed(5)} WETH`
               : '…'}
           </span>
+          <a
+            className="btn btn-ghost wallet-faucet"
+            href={FAUCET_URL}
+            target="_blank"
+            rel="noreferrer"
+            title="Get free GIWA Sepolia ETH for gas and first buys"
+          >
+            Get testnet ETH
+          </a>
           <button className="btn btn-ghost" onClick={onDisconnect}>
             Disconnect
           </button>

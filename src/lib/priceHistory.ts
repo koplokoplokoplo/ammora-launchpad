@@ -507,6 +507,11 @@ export function useTokenTradeStats(
     launchBlock?: bigint
     maxBlocks?: bigint
     migrationQuoteThreshold?: bigint
+    /** Bump to re-fetch (e.g. after a trade settles — the GIWA RPC
+     *  serves stale reads for several blocks after a receipt, so the
+     *  Trade tab re-fetches chart/stats/trades once the settle poll
+     *  says the network has caught up). */
+    refreshKey?: number
   },
 ): { stats: TokenTradeStats | null; loading: boolean; error: string } {
   const [stats, setStats] = useState<TokenTradeStats | null>(null)
@@ -558,6 +563,7 @@ export function useTokenTradeStats(
     launchBlock?.toString(),
     maxBlocks?.toString(),
     migrationQuoteThreshold?.toString(),
+    opts?.refreshKey,
   ])
 
   return { stats, loading, error }

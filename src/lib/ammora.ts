@@ -281,19 +281,28 @@ export function pickConfig(
 export async function getEthBalance(
   account: Address,
   client: PublicClient = getPublicClient(),
+  /** Pin the read at this block when given (see pollUntil): the GIWA
+   *  RPC can serve eth_call state several blocks behind `latest`
+   *  right after a receipt, so a pinned read is the only way to ask
+   *  for the post-tx state directly. Throws when the node cannot
+   *  serve that block yet — callers fall back to `latest`. */
+  blockNumber?: bigint,
 ): Promise<bigint> {
-  return client.getBalance({ address: account })
+  return client.getBalance({ address: account, blockNumber })
 }
 
 export async function getWethBalance(
   account: Address,
   client: PublicClient = getPublicClient(),
+  /** See getEthBalance — pin at the receipt block when possible. */
+  blockNumber?: bigint,
 ): Promise<bigint> {
   return (await client.readContract({
     address: WETH,
     abi: erc20Abi,
     functionName: 'balanceOf',
     args: [account],
+    blockNumber,
   })) as bigint
 }
 
@@ -886,6 +895,8 @@ export interface PoolPricing {
 export async function getPoolPricing(
   curve: Address,
   client: PublicClient = getPublicClient(),
+  /** Pin the multicall at this block when given (see getEthBalance). */
+  blockNumber?: bigint,
 ): Promise<PoolPricing> {
   const results = (await client.multicall({
     contracts: [
@@ -899,6 +910,7 @@ export async function getPoolPricing(
         functionName: 'migrationQuoteThreshold',
       },
     ],
+    blockNumber,
     allowFailure: true,
   })) as { status: 'success' | 'failure'; result?: unknown }[]
   const ok = (k: number) =>
@@ -999,7 +1011,7 @@ export async function executeTrade(
   account: Address,
   prepared: TradeQuote['prepared'],
   onStep?: (step: string) => void,
-): Promise<Hex> {
+): Promise<{ hash: Hex; blockNumber: bigint }> {
   const client = getPublicClient()
   for (const req of prepared.approvalRequirements) {
     onStep?.(`Approving ${req.token === WETH ? 'WETH' : 'token'} for the curve…`)
@@ -1012,6 +1024,22 @@ export async function executeTrade(
       args: [req.spender, req.amount],
     })
     await client.waitForTransactionReceipt({ hash })
+    // The approval is on-chain, but the GIWA RPC can serve stale
+    // allowance reads for several blocks after the receipt. Wait until
+    // the approval is actually visible before sending the swap — the
+    // swap itself does not re-check allowance off-chain, but every
+    // read after it (quotes, balances) would otherwise be taken
+    // against a stale view. Best-effort only: a timeout here must NOT
+    // fail the trade, the approval is already mined.
+    onStep?.('Approval sent — waiting for the network to catch up…')
+    await waitForAllowance(
+      client,
+      req.token,
+      account,
+      req.spender,
+      req.amount,
+      { timeoutMs: 60_000 },
+    )
   }
   onStep?.('Sending the swap…')
   const hash = await walletClient.sendTransaction({
@@ -1021,6 +1049,325 @@ export async function executeTrade(
     data: prepared.transaction.data,
     value: prepared.transaction.value ?? 0n,
   })
-  await client.waitForTransactionReceipt({ hash })
-  return hash
+  const receipt = await client.waitForTransactionReceipt({ hash })
+  return { hash, blockNumber: receipt.blockNumber }
+}
+
+/* ------------------------------------------------------------------ */
+/* Settling after a receipt — the GIWA RPC lags `latest` reads        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Why this exists (verified 2026-12-10, report §4.3): after a tx
+ * receipt, GIWA `eth_call`/`latest` reads stay stale for several
+ * blocks — WETH read 0 after a successful wrap, a swap simulation
+ * reverted on stale state, IQ read 0 after a successful swap. Correct
+ * values appeared only tens of seconds later. The same lag is the
+ * likely root cause of the earlier price/chart mismatch (QA bug 1/2)
+ * and the Yas drop with no visible trade (bug 8).
+ *
+ * The rule everywhere below: a receipt is ground truth, a single
+ * `latest` read is not. After a receipt, poll the affected read
+ * until it reflects the receipt (or a ~60s timeout), preferring a
+ * read pinned at the receipt block (viem's `blockNumber` option),
+ * and never let one stale read tell the user a successful tx failed
+ * or trigger a duplicate tx.
+ */
+
+export interface PollOptions {
+  /** Wall-clock budget; default 60_000. */
+  timeoutMs?: number
+  /** Abort early (unmount / token change). */
+  signal?: AbortSignal
+}
+
+export interface PollOutcome<T> {
+  value: T | undefined
+  settled: boolean
+}
+
+function sleepCancellable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal || signal.aborted) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+/**
+ * Poll `read` until `check(value)` is true. Reads that throw (e.g. a
+ * pinned block the node cannot serve yet) count as "not settled yet",
+ * not as failures. Backoff: 1s, 1.5s, 2.25s … capped at 5s.
+ * Bounded by `timeoutMs` (default 60s) and cancellable via `signal`.
+ */
+export async function pollUntil<T>(
+  read: () => Promise<T>,
+  check: (value: T) => boolean,
+  opts: PollOptions = {},
+): Promise<PollOutcome<T>> {
+  const timeoutMs = opts.timeoutMs ?? 60_000
+  const start = Date.now()
+  let delayMs = 1000
+  let last: T | undefined
+  for (;;) {
+    if (opts.signal?.aborted) return { value: last, settled: false }
+    try {
+      const value = await read()
+      last = value
+      if (check(value)) return { value, settled: true }
+    } catch {
+      // Stale/unservable read — keep polling, do not throw.
+    }
+    if (opts.signal?.aborted) return { value: last, settled: false }
+    if (Date.now() - start >= timeoutMs) return { value: last, settled: false }
+    await sleepCancellable(
+      Math.min(delayMs, timeoutMs - (Date.now() - start)),
+      opts.signal,
+    )
+    delayMs = Math.min(delayMs * 1.5, 5000)
+  }
+}
+
+/** Wait until the chain's head reaches `targetBlock` (the node has the
+ *  block), then return true; false on timeout/abort. */
+export async function waitForBlock(
+  targetBlock: bigint,
+  opts: PollOptions = {},
+  client: PublicClient = getPublicClient(),
+): Promise<boolean> {
+  const { settled } = await pollUntil(
+    () => client.getBlockNumber(),
+    (latest) => latest >= targetBlock,
+    opts,
+  )
+  return settled
+}
+
+/**
+ * Poll an ERC-20 allowance until it reaches `needed`. Best-effort:
+ * returns false on timeout/abort instead of throwing — the approval
+ * tx is already mined, so a timeout must never fail the flow.
+ */
+export async function waitForAllowance(
+  client: PublicClient,
+  token: Address,
+  owner: Address,
+  spender: Address,
+  needed: bigint,
+  opts: PollOptions = {},
+): Promise<boolean> {
+  const { settled } = await pollUntil(
+    () =>
+      client.readContract({
+        address: token,
+        abi: erc20Abi,
+        functionName: 'allowance',
+        args: [owner, spender],
+      }) as Promise<bigint>,
+    (allowance) => allowance >= needed,
+    opts,
+  )
+  return settled
+}
+
+/**
+ * Read a balance pinned at `blockNumber` when the node can serve it,
+ * falling back to `latest` when the pinned read throws (the lagging
+ * RPC cannot always serve a just-mined block for eth_call yet). The
+ * caller still checks the returned value — pinning is a best effort,
+ * the value check is the ground truth.
+ */
+export async function readWethBalanceSettle(
+  account: Address,
+  receiptBlock: bigint,
+  client: PublicClient = getPublicClient(),
+): Promise<bigint> {
+  try {
+    return await getWethBalance(account, client, receiptBlock)
+  } catch {
+    return getWethBalance(account, client)
+  }
+}
+
+export async function readTokenBalanceSettle(
+  token: Address,
+  account: Address,
+  receiptBlock: bigint,
+  client: PublicClient = getPublicClient(),
+): Promise<bigint> {
+  try {
+    return (await client.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: 'balanceOf',
+      args: [account],
+      blockNumber: receiptBlock,
+    })) as bigint
+  } catch {
+    return (await client.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: 'balanceOf',
+      args: [account],
+    })) as bigint
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Swap-revert translation                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Custom errors from the Ammora V4 pool / router ABIs (SDK 0.3.9),
+ * keyed by 4-byte selector. 0xfb6339a4 was identified by computing
+ * keccak256 over every `error` entry in the SDK's exported ABIs:
+ * it is TokenTransferCallFailed(address,address,address) — the
+ * simulated transferFrom of the input token failed. On the lagging
+ * GIWA RPC that is the stale-state signature: the wrap/approval is
+ * mined, but the simulating node still sees the old balance or
+ * allowance. `stale` marks the errors worth retrying after a pause
+ * instead of failing immediately.
+ */
+export interface SwapRevertInfo {
+  message: string
+  /** True when the failure plausibly means "the node hasn't caught
+   *  up yet" — callers should retry after a pause, not fail. */
+  stale: boolean
+}
+
+const SWAP_REVERT_MAP: Record<string, SwapRevertInfo> = {
+  '0xfb6339a4': {
+    message:
+      "The swap couldn't move the input token — your balance or allowance hasn't caught up on the network yet. Wait a few seconds and refresh the quote.",
+    stale: true,
+  },
+  '0x8199f5f3': {
+    message:
+      'The price moved past your 1% slippage limit. Refresh the quote and try again.',
+    stale: false,
+  },
+  '0x1ab7da6b': {
+    message:
+      'The quote expired before it could be used. Refresh the quote and try again.',
+    stale: false,
+  },
+  '0xee5bf51d': {
+    message:
+      'The transfer amount didn’t match what the curve expected — the on-chain state may be stale. Wait a few seconds and refresh.',
+    stale: true,
+  },
+  '0x7939f424': {
+    message:
+      'The token transfer failed — your balance or approval may not have caught up yet. Wait a few seconds and try again.',
+    stale: true,
+  },
+  '0x90b8ec18': {
+    message: 'The token transfer failed. Check your balance and try again.',
+    stale: false,
+  },
+  '0xee20c618': {
+    message:
+      'The transfer delivered a different amount than expected. Refresh and try again.',
+    stale: false,
+  },
+  '0xbb55fd27': {
+    message:
+      'Not enough liquidity in the curve for this amount. Try a smaller amount.',
+    stale: false,
+  },
+  '0x8ac4bc73': {
+    message: 'Not enough credit for this swap. Try a smaller amount.',
+    stale: false,
+  },
+  '0x296ce993': {
+    message: 'Insufficient token balance for this swap.',
+    stale: false,
+  },
+  '0x7f122001': {
+    message:
+      'The curve isn’t approved to spend this token yet — the approval may still be catching up. Wait a few seconds and try again.',
+    stale: true,
+  },
+  '0x6eed12ff': {
+    message:
+      'No quote is available for this amount right now. Try a different amount.',
+    stale: false,
+  },
+  '0xf4b3b1bc': {
+    message:
+      'The native ETH transfer failed. Check your balance and try again.',
+    stale: false,
+  },
+}
+
+const SWAP_REVERT_NAMES: Record<string, SwapRevertInfo> = {
+  tokentransfercallfailed: SWAP_REVERT_MAP['0xfb6339a4'],
+  slippageexceeded: SWAP_REVERT_MAP['0x8199f5f3'],
+  deadlineexpired: SWAP_REVERT_MAP['0x1ab7da6b'],
+  tokenbalancedeltamismatch: SWAP_REVERT_MAP['0xee5bf51d'],
+  transferfromfailed: SWAP_REVERT_MAP['0x7939f424'],
+  transferfailed: SWAP_REVERT_MAP['0x90b8ec18'],
+  inexacttransfer: SWAP_REVERT_MAP['0xee20c618'],
+  insufficientliquidity: SWAP_REVERT_MAP['0xbb55fd27'],
+  insufficientcredit: SWAP_REVERT_MAP['0x8ac4bc73'],
+}
+
+/** Map a swap/quote failure to plain English, or null when unknown.
+ *  Matches the 4-byte selector in the raw revert data first, then a
+ *  decoded error name (viem sometimes includes it). A bare hex revert
+ *  with no known selector gets the generic stale-state line — right
+ *  after a transaction that is the most common cause, and the raw
+ *  error stays available in Details. */
+export function describeSwapRevert(e: unknown): SwapRevertInfo | null {
+  const msg = e instanceof Error ? e.message : ''
+  if (!msg) return null
+  const lower = msg.toLowerCase()
+  for (const [selector, info] of Object.entries(SWAP_REVERT_MAP)) {
+    if (lower.includes(selector)) return info
+  }
+  for (const [name, info] of Object.entries(SWAP_REVERT_NAMES)) {
+    if (lower.includes(name)) return info
+  }
+  if (/0x[0-9a-f]{8}/.test(lower) && /revert|simulation|execution reverted/.test(lower)) {
+    return {
+      message:
+        'The swap simulation reverted (see Details). This often happens right after a transaction, while the network is still catching up — wait a few seconds and refresh the quote.',
+      stale: true,
+    }
+  }
+  return null
+}
+
+/**
+ * Quote with a stale-state retry: when the simulation reverts with a
+ * `stale` error (balance/allowance not yet visible on the lagging
+ * node), wait 2s, then 4s, and try again before giving up. Bounded:
+ * at most 2 retries. Throws the last error when all attempts fail.
+ */
+export async function prepareTradeWithStaleRetry(params: {
+  curve: Address
+  tokenIn: Address
+  amountInRaw: bigint
+  payer: Address
+  slippageBps?: number
+}): Promise<TradeQuote> {
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await prepareTrade(params)
+    } catch (e) {
+      lastError = e
+      const info = describeSwapRevert(e)
+      if (!info?.stale || attempt === 2) throw e
+      await new Promise((r) => setTimeout(r, attempt === 0 ? 2000 : 4000))
+    }
+  }
+  throw lastError
 }

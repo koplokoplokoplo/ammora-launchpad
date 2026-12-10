@@ -19,15 +19,18 @@ export default function PriceChart({
   decimals,
   symbol,
   launchBlock,
+  refreshKey,
 }: {
   token: `0x${string}`
   curve: `0x${string}`
   decimals: number
   symbol: string
   launchBlock?: bigint
+  refreshKey?: number
 }) {
   const { stats, loading, error } = useTokenTradeStats(token, curve, decimals, {
     launchBlock,
+    refreshKey,
   })
   const points = stats?.points ?? []
   const currentPrice = stats?.spotPrice ?? (points.length > 0 ? points[points.length - 1].price : null)

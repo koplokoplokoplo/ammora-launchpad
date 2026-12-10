@@ -28,15 +28,18 @@ export default function RecentTrades({
   decimals,
   symbol,
   launchBlock,
+  refreshKey,
 }: {
   token: `0x${string}`
   curve: `0x${string}`
   decimals: number
   symbol: string
   launchBlock?: bigint
+  refreshKey?: number
 }) {
   const { stats, loading, error } = useTokenTradeStats(token, curve, decimals, {
     launchBlock,
+    refreshKey,
   })
   // Points arrive ascending by block; newest first, last 10.
   const recent = [...(stats?.points ?? [])].reverse().slice(0, 10)

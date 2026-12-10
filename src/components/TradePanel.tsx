@@ -3,6 +3,7 @@ import './TradePanel.css'
 import { formatEther, formatUnits, isAddress, parseEther, parseUnits } from 'viem'
 import {
   WETH,
+  describeSwapRevert,
   executeTrade,
   explorerAddress,
   explorerTx,
@@ -11,7 +12,11 @@ import {
   getPoolPricing,
   getPublicClient,
   getWethBalance,
-  prepareTrade,
+  pollUntil,
+  prepareTradeWithStaleRetry,
+  readTokenBalanceSettle,
+  readWethBalanceSettle,
+  waitForBlock,
   wrapEthTx,
 } from '../lib/ammora'
 import type { LaunchInfo, TradeQuote } from '../lib/ammora'
@@ -54,6 +59,10 @@ export default function TradePanel({
   const [activeChip, setActiveChip] = useState<string | null>(null)
   const [quote, setQuote] = useState<TradeQuote | null>(null)
   const [quoteError, setQuoteError] = useState('')
+  // Raw quote error, shown only inside a collapsed Details — same rule
+  // as trade errors: the raw viem message is a wall of hex that must
+  // never be the notification itself.
+  const [quoteErrorDetail, setQuoteErrorDetail] = useState('')
   const [quoting, setQuoting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState('')
@@ -63,10 +72,33 @@ export default function TradePanel({
   const [errorDetail, setErrorDetail] = useState('')
   const [txHash, setTxHash] = useState('')
   const busyRef = useRef(false)
+  // AbortController for in-flight settle polls (post-receipt waiting).
+  // Aborted when the token changes or the panel unmounts, so a poll
+  // for the old token never writes feedback for the new one.
+  const settleRef = useRef<AbortController | null>(null)
+  // Bumped after a trade settles so the chart, stats strip and recent
+  // trades re-fetch (they otherwise only load on token change, and
+  // would keep showing pre-trade values).
+  const [statsRefreshKey, setStatsRefreshKey] = useState(0)
+
+  const beginSettle = () => {
+    settleRef.current?.abort()
+    const controller = new AbortController()
+    settleRef.current = controller
+    return controller.signal
+  }
+  const abortSettle = () => {
+    settleRef.current?.abort()
+    settleRef.current = null
+  }
+
+  useEffect(() => () => abortSettle(), [])
 
   // Turn a raw viem/wallet error into one short human line. Wallet
   // rejections are the common case and mean nothing was sent.
   const humanizeTradeError = (e: unknown): string => {
+    const info = describeSwapRevert(e)
+    if (info) return info.message
     const msg = e instanceof Error ? e.message : 'Trade failed.'
     if (/user rejected/i.test(msg))
       return 'Transaction rejected in your wallet. Nothing was sent.'
@@ -77,6 +109,17 @@ export default function TradePanel({
     if (/nonce/i.test(msg))
       return 'Nonce mismatch — your wallet may have a pending transaction. Try again.'
     return 'Trade failed. Tap Details below for the full error.'
+  }
+
+  // Quote failures get the same treatment: one human line on screen,
+  // raw error only inside Details.
+  const setQuoteFailure = (e: unknown) => {
+    const info = describeSwapRevert(e)
+    setQuoteError(
+      info?.message ??
+        'Quote failed. Tap Details below for the full error.',
+    )
+    setQuoteErrorDetail(e instanceof Error ? e.message : '')
   }
 
   const clearFeedback = () => {
@@ -103,6 +146,8 @@ export default function TradePanel({
 
   useEffect(() => {
     if (selected) {
+      // A new token ends any settle poll for the previous one.
+      abortSettle()
       setToken({
         token: selected.token,
         curve: selected.curve,
@@ -226,9 +271,11 @@ export default function TradePanel({
     const addr = manualAddress.trim()
     if (!isAddress(addr)) {
       setQuoteError('Enter a valid token address.')
+      setQuoteErrorDetail('')
       return
     }
     setQuoteError('')
+    setQuoteErrorDetail('')
     setQuoting(true)
     try {
       const client = getPublicClient()
@@ -270,11 +317,14 @@ export default function TradePanel({
         launchBlock: launchBlock ?? undefined,
         migrationQuoteThreshold: pool.migrationQuoteThreshold,
       })
+      // A new token ends any settle poll for the previous one.
+      abortSettle()
       setQuote(null)
       setTxHash('')
       setActiveChip(null)
     } catch (e) {
       setQuoteError(e instanceof Error ? e.message : 'Failed to load token.')
+      setQuoteErrorDetail(e instanceof Error ? e.message : '')
     } finally {
       setQuoting(false)
     }
@@ -296,7 +346,7 @@ export default function TradePanel({
     const t = window.setTimeout(() => {
       void (async () => {
         try {
-          const q = await prepareTrade({
+          const q = await prepareTradeWithStaleRetry({
             curve: token.curve,
             tokenIn: side === 'buy' ? WETH : token.token,
             amountInRaw: amountRaw,
@@ -306,11 +356,12 @@ export default function TradePanel({
           if (!cancelled) {
             setQuote(q)
             setQuoteError('')
+            setQuoteErrorDetail('')
           }
         } catch (e) {
           if (!cancelled) {
             setQuote(null)
-            setQuoteError(e instanceof Error ? e.message : 'Quote failed.')
+            setQuoteFailure(e)
           }
         } finally {
           if (!cancelled) setQuoting(false)
@@ -330,9 +381,10 @@ export default function TradePanel({
       return
     }
     setQuoteError('')
+    setQuoteErrorDetail('')
     setQuoting(true)
     try {
-      const q = await prepareTrade({
+      const q = await prepareTradeWithStaleRetry({
         curve: token.curve,
         tokenIn: side === 'buy' ? WETH : token.token,
         amountInRaw: amountRaw,
@@ -342,24 +394,114 @@ export default function TradePanel({
       setQuote(q)
     } catch (e) {
       setQuote(null)
-      setQuoteError(e instanceof Error ? e.message : 'Quote failed.')
+      setQuoteFailure(e)
     } finally {
       setQuoting(false)
     }
   }
 
-  // Poll the WETH balance until it reaches `target` (same pattern as
-  // LaunchStudio: up to ~15 x 2s — RPC backends can serve stale reads).
-  const pollWethUntil = async (target: bigint): Promise<boolean> => {
+  // Post-receipt settling (GIWA RPC lag, report §4.3): after a receipt,
+  // `latest` reads can stay stale for several blocks, so a single
+  // refresh can show a successful tx as failed. Poll the affected
+  // read — pinned at the receipt block when the node can serve it —
+  // until it reflects the receipt, or a ~60s timeout. A timeout is
+  // NEVER reported as a failure: the receipt is final, only the
+  // network's view is behind.
+  //
+  // Poll the WETH balance until it reaches `target`. Returns false on
+  // timeout/abort instead of throwing.
+  const pollWethUntil = async (
+    target: bigint,
+    receiptBlock?: bigint,
+    signal?: AbortSignal,
+  ): Promise<boolean> => {
     if (!wallet) return false
     const client = getPublicClient()
-    for (let i = 0; i < 15; i++) {
-      const now = await getWethBalance(wallet.address, client)
-      setWethBalance(now)
-      if (now >= target) return true
-      await new Promise((r) => setTimeout(r, 2000))
+    const read =
+      receiptBlock !== undefined
+        ? () => readWethBalanceSettle(wallet.address, receiptBlock, client)
+        : () => getWethBalance(wallet.address, client)
+    const { value, settled } = await pollUntil(read, (now) => now >= target, {
+      timeoutMs: 60_000,
+      signal,
+    })
+    if (value !== undefined && !signal?.aborted) setWethBalance(value)
+    return settled
+  }
+
+  // After a swap receipt: wait until the balance that proves the swap
+  // landed (token for buys, WETH for sells) reaches its floor, and the
+  // chain has moved past the receipt block so a fresh `latest` read
+  // can no longer be the pre-receipt state. Returns false on
+  // timeout/abort — the caller reports the swap as confirmed anyway.
+  const settleAfterSwap = async (opts: {
+    receiptBlock: bigint
+    signal: AbortSignal
+    /** Expected balance floor after the swap, or null when the
+     *  pre-trade balance was unknown (then only the block advance
+     *  is waited for). */
+    targetBalance: bigint | null
+  }): Promise<boolean> => {
+    if (!wallet || !token) return false
+    const client = getPublicClient()
+    if (opts.targetBalance !== null) {
+      const readBalance =
+        side === 'buy'
+          ? () =>
+              readTokenBalanceSettle(
+                token.token,
+                wallet.address,
+                opts.receiptBlock,
+                client,
+              )
+          : () =>
+              readWethBalanceSettle(
+                wallet.address,
+                opts.receiptBlock,
+                client,
+              )
+      const { value, settled } = await pollUntil(
+        readBalance,
+        (now) => now >= (opts.targetBalance as bigint),
+        { timeoutMs: 60_000, signal: opts.signal },
+      )
+      if (value !== undefined && !opts.signal.aborted) {
+        if (side === 'buy') setTokenBalance(value)
+        else setWethBalance(value)
+      }
+      if (!settled) return false
     }
-    return false
+    return waitForBlock(opts.receiptBlock + 1n, {
+      timeoutMs: 60_000,
+      signal: opts.signal,
+    })
+  }
+
+  // Tell the header wallet bar to reload its balances now instead of
+  // waiting for its 30s tick.
+  const notifyBalancesChanged = () => {
+    window.dispatchEvent(new Event('givelaunch:refresh-balances'))
+  }
+
+  // Quiet re-quote after a settled trade: set the fresh quote on
+  // success, stay silent on failure — the trade already succeeded,
+  // so a still-stale quote must never surface as an error.
+  const refreshQuoteQuiet = async () => {
+    if (!wallet || !token || amountRaw <= 0n || token.status !== 1) return
+    try {
+      const q = await prepareTradeWithStaleRetry({
+        curve: token.curve,
+        tokenIn: side === 'buy' ? WETH : token.token,
+        amountInRaw: amountRaw,
+        payer: wallet.address,
+        slippageBps: 100,
+      })
+      setQuote(q)
+      setQuoteError('')
+      setQuoteErrorDetail('')
+    } catch {
+      // Leave the quote empty; the user can hit Refresh quote.
+    }
   }
 
   // Standalone wrap used by the zero-WETH alert.
@@ -383,14 +525,22 @@ export default function TradePanel({
         value: tx.value,
       })
       setStep(`Wrapping… tx ${hash}`)
-      await getPublicClient().waitForTransactionReceipt({ hash })
-      const ok = await pollWethUntil(before + amt)
+      const receipt = await getPublicClient().waitForTransactionReceipt({ hash })
+      const signal = beginSettle()
+      setStep('Waiting for the network to catch up…')
+      const ok = await pollWethUntil(before + amt, receipt.blockNumber, signal)
+      if (signal.aborted) return
       if (!ok) {
-        throw new Error(
-          'WETH balance did not update after wrapping — please wait a moment and try again.',
+        // The wrap is mined — only the network's view is behind.
+        // Never report this as a failure, and never suggest re-wrapping.
+        setStep('')
+        setError(
+          'Wrap confirmed on-chain, but your WETH balance hasn’t caught up yet — it should appear shortly. Nothing was lost.',
         )
+        return
       }
       await refreshBalances()
+      notifyBalancesChanged()
       setStep(`Wrapped ${formatEther(amt)} ETH into WETH.`)
     } catch (e) {
       // Same rule as the trade catches: clear the step and humanize —
@@ -415,7 +565,7 @@ export default function TradePanel({
       let q = quote
       if (!q) {
         setStep('Quoting…')
-        q = await prepareTrade({
+        q = await prepareTradeWithStaleRetry({
           curve: token.curve,
           tokenIn: side === 'buy' ? WETH : token.token,
           amountInRaw: amountRaw,
@@ -424,16 +574,40 @@ export default function TradePanel({
         })
         setQuote(q)
       }
-      const hash = await executeTrade(
+      // Balance floors for the settle poll, captured BEFORE the swap.
+      const beforeOut =
+        side === 'buy' ? tokenBalance : wethBalance
+      const targetBalance =
+        beforeOut !== null ? beforeOut + q.minimumOutRaw : null
+      const { hash, blockNumber } = await executeTrade(
         wallet.walletClient,
         wallet.address,
         q.prepared,
         setStep,
       )
       setTxHash(hash)
-      setStep('Swap confirmed!')
+      const signal = beginSettle()
+      setStep('Waiting for the network to catch up…')
+      const settled = await settleAfterSwap({
+        receiptBlock: blockNumber,
+        signal,
+        targetBalance,
+      })
+      if (signal.aborted) return
       setQuote(null)
       await refreshBalances()
+      notifyBalancesChanged()
+      setStatsRefreshKey((k) => k + 1)
+      if (settled) {
+        setStep('Swap confirmed!')
+        await refreshQuoteQuiet()
+      } else {
+        // Receipt is final — the swap happened. Only the network's
+        // view is behind; the tx link above is the proof.
+        setStep(
+          'Swap confirmed on-chain — balances may take a moment to catch up.',
+        )
+      }
     } catch (e) {
       // Clear the step: without this, "Approving WETH for the curve…"
       // stayed on screen forever after a wallet rejection.
@@ -468,19 +642,32 @@ export default function TradePanel({
         data: tx.data,
         value: tx.value,
       })
-      await getPublicClient().waitForTransactionReceipt({ hash })
-      const covered = await pollWethUntil(amountRaw)
+      const wrapReceipt = await getPublicClient().waitForTransactionReceipt({ hash })
+      const wrapSignal = beginSettle()
+      setStep('Waiting for the network to catch up…')
+      const covered = await pollWethUntil(
+        amountRaw,
+        wrapReceipt.blockNumber,
+        wrapSignal,
+      )
+      if (wrapSignal.aborted) return
       if (!covered) {
-        throw new Error(
-          'WETH balance did not update after wrapping — please wait a moment and try again.',
+        // The wrap is mined — stop before the swap, calmly, without
+        // claiming anything failed. The user retries the buy once the
+        // balance shows up; nothing was swapped.
+        setStep('')
+        setError(
+          'Wrap confirmed on-chain, but your WETH balance hasn’t caught up yet — wait a moment and try the buy again. Nothing was swapped.',
         )
+        return
       }
       await refreshBalances()
+      notifyBalancesChanged()
       // (b) Then run the normal trade execution.
       setStep('Wrap confirmed — swapping…')
       let q = quote
       if (!q) {
-        q = await prepareTrade({
+        q = await prepareTradeWithStaleRetry({
           curve: token.curve,
           tokenIn: WETH,
           amountInRaw: amountRaw,
@@ -489,16 +676,36 @@ export default function TradePanel({
         })
         setQuote(q)
       }
-      const swapHash = await executeTrade(
+      const beforeToken = tokenBalance
+      const targetBalance =
+        beforeToken !== null ? beforeToken + q.minimumOutRaw : null
+      const { hash: swapHash, blockNumber } = await executeTrade(
         wallet.walletClient,
         wallet.address,
         q.prepared,
         setStep,
       )
       setTxHash(swapHash)
-      setStep('Swap confirmed!')
+      const signal = beginSettle()
+      setStep('Waiting for the network to catch up…')
+      const settled = await settleAfterSwap({
+        receiptBlock: blockNumber,
+        signal,
+        targetBalance,
+      })
+      if (signal.aborted) return
       setQuote(null)
       await refreshBalances()
+      notifyBalancesChanged()
+      setStatsRefreshKey((k) => k + 1)
+      if (settled) {
+        setStep('Swap confirmed!')
+        await refreshQuoteQuiet()
+      } else {
+        setStep(
+          'Swap confirmed on-chain — balances may take a moment to catch up.',
+        )
+      }
     } catch (e) {
       setStep('')
       setError(humanizeTradeError(e))
@@ -637,6 +844,7 @@ export default function TradePanel({
               curve={token.curve}
               decimals={token.decimals}
               symbol={token.symbol}
+              refreshKey={statsRefreshKey}
               {...launchBlockProps}
             />
           ) : (
@@ -655,6 +863,7 @@ export default function TradePanel({
               symbol={token.symbol}
               status={token.status}
               migrationQuoteThreshold={token.migrationQuoteThreshold}
+              refreshKey={statsRefreshKey}
               {...launchBlockProps}
             />
           </div>
@@ -738,7 +947,17 @@ export default function TradePanel({
         </button>
       </div>
       {quoting && <p className="muted">Quoting…</p>}
-      {quoteError && <p className="error">{quoteError}</p>}
+      {quoteError && (
+        <div className="error trade-error">
+          <span>{quoteError}</span>
+          {quoteErrorDetail && (
+            <details className="error-details">
+              <summary>Details</summary>
+              <code>{quoteErrorDetail}</code>
+            </details>
+          )}
+        </div>
+      )}
       {quote && token && (
         <div className="quote-box trd-quote">
           <div>
@@ -804,6 +1023,14 @@ export default function TradePanel({
               )}
             </p>
           )}
+          <p className="muted trd-faucet-note">
+            Need testnet ETH for gas or wrapping? Get free GIWA Sepolia
+            ETH at{' '}
+            <a href={FAUCET_URL} target="_blank" rel="noreferrer">
+              faucet.giwa.io
+            </a>
+            .
+          </p>
         </div>
       )}
       {step && <p className="step">{step}</p>}
@@ -842,6 +1069,7 @@ export default function TradePanel({
             curve={token.curve}
             decimals={token.decimals}
             symbol={token.symbol}
+            refreshKey={statsRefreshKey}
             {...launchBlockProps}
           />
         </div>

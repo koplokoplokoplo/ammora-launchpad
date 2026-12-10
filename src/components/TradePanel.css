@@ -326,6 +326,14 @@
   margin: 0;
 }
 
+/* Permanent faucet pointer at the point of need (wrap/buy): the header
+ * link only shows while disconnected, so a connected user with no ETH
+ * never saw it. Always visible, muted, never an error. */
+.trd-root .trd-faucet-note {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+}
+
 .trd-root .trd-trade-panel .step,
 .trd-root .trd-trade-panel .error,
 .trd-root .trd-trade-panel .success {

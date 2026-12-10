@@ -43,6 +43,7 @@ export default function TokenStats({
   launchBlock,
   status,
   migrationQuoteThreshold,
+  refreshKey,
 }: {
   token: `0x${string}`
   curve: `0x${string}`
@@ -51,10 +52,12 @@ export default function TokenStats({
   launchBlock?: bigint
   status: number
   migrationQuoteThreshold?: bigint | null
+  refreshKey?: number
 }) {
   const { stats, loading, error } = useTokenTradeStats(token, curve, decimals, {
     launchBlock,
     migrationQuoteThreshold: migrationQuoteThreshold ?? undefined,
+    refreshKey,
   })
   const change = formatPct(stats?.change24hPct ?? null, stats?.changeBasis ?? null)
 
