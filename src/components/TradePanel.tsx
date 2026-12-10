@@ -27,6 +27,22 @@ import PriceChart from './PriceChart'
 import TokenStats from './TokenStats'
 import RecentTrades from './RecentTrades'
 
+/** Cancellable sleep for the lag tracker below. Resolves early on abort. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve()
+    const t = setTimeout(resolve, ms)
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t)
+        resolve()
+      },
+      { once: true },
+    )
+  })
+}
+
 interface TokenSelection {
   token: `0x${string}`
   curve: `0x${string}`
@@ -66,6 +82,15 @@ export default function TradePanel({
   const [quoting, setQuoting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState('')
+  // Block-lag display while a settle poll runs (report2 §4.1): the block
+  // the tx was confirmed in vs the newest block the RPC has served, so
+  // an advanced user can see the lag instead of just waiting blind.
+  // Set when settling starts, cleared when the flow ends (finally /
+  // dismiss), never shown after the step flips to a final message.
+  const [settleLag, setSettleLag] = useState<{
+    receipt: bigint
+    seen: bigint | null
+  } | null>(null)
   const [error, setError] = useState('')
   // Full raw error, shown only inside a collapsed Details — the raw viem
   // message is a wall of hex that must never be the notification itself.
@@ -124,6 +149,7 @@ export default function TradePanel({
 
   const clearFeedback = () => {
     setStep('')
+    setSettleLag(null)
     setError('')
     setErrorDetail('')
     setTxHash('')
@@ -408,6 +434,27 @@ export default function TradePanel({
   // NEVER reported as a failure: the receipt is final, only the
   // network's view is behind.
   //
+  // While a settle poll runs, sample the chain head every ~1.5s so the
+  // waiting status can show the actual lag: the block the RPC has
+  // served vs the block the tx was confirmed in (report2 §4.1). Runs
+  // concurrently with the settle polls on the same AbortSignal, so a
+  // token change / unmount stops it. Never throws; a failed head read
+  // is just a missing sample, not an error.
+  const trackLag = async (receiptBlock: bigint, signal: AbortSignal) => {
+    const client = getPublicClient()
+    setSettleLag({ receipt: receiptBlock, seen: null })
+    while (!signal.aborted) {
+      try {
+        const head = await client.getBlockNumber()
+        if (!signal.aborted)
+          setSettleLag({ receipt: receiptBlock, seen: head })
+      } catch {
+        // Missing sample — keep polling.
+      }
+      await sleep(1500, signal)
+    }
+  }
+
   // Poll the WETH balance until it reaches `target`. Returns false on
   // timeout/abort instead of throwing.
   const pollWethUntil = async (
@@ -527,6 +574,7 @@ export default function TradePanel({
       setStep(`Wrapping… tx ${hash}`)
       const receipt = await getPublicClient().waitForTransactionReceipt({ hash })
       const signal = beginSettle()
+      void trackLag(receipt.blockNumber, signal)
       setStep('Waiting for the network to catch up…')
       const ok = await pollWethUntil(before + amt, receipt.blockNumber, signal)
       if (signal.aborted) return
@@ -550,6 +598,7 @@ export default function TradePanel({
       setErrorDetail(e instanceof Error ? e.message : '')
     } finally {
       setBusy(false)
+      setSettleLag(null)
     }
   }
 
@@ -587,6 +636,7 @@ export default function TradePanel({
       )
       setTxHash(hash)
       const signal = beginSettle()
+      void trackLag(blockNumber, signal)
       setStep('Waiting for the network to catch up…')
       const settled = await settleAfterSwap({
         receiptBlock: blockNumber,
@@ -617,6 +667,7 @@ export default function TradePanel({
     } finally {
       setBusy(false)
       busyRef.current = false
+      setSettleLag(null)
     }
   }
 
@@ -644,6 +695,7 @@ export default function TradePanel({
       })
       const wrapReceipt = await getPublicClient().waitForTransactionReceipt({ hash })
       const wrapSignal = beginSettle()
+      void trackLag(wrapReceipt.blockNumber, wrapSignal)
       setStep('Waiting for the network to catch up…')
       const covered = await pollWethUntil(
         amountRaw,
@@ -687,6 +739,7 @@ export default function TradePanel({
       )
       setTxHash(swapHash)
       const signal = beginSettle()
+      void trackLag(blockNumber, signal)
       setStep('Waiting for the network to catch up…')
       const settled = await settleAfterSwap({
         receiptBlock: blockNumber,
@@ -713,6 +766,7 @@ export default function TradePanel({
     } finally {
       setBusy(false)
       busyRef.current = false
+      setSettleLag(null)
     }
   }
 
@@ -1034,6 +1088,15 @@ export default function TradePanel({
         </div>
       )}
       {step && <p className="step">{step}</p>}
+      {settleLag && step.startsWith('Waiting for the network') && (
+        <p className="muted trd-lag">
+          {settleLag.seen === null
+            ? `Tx confirmed at block ${settleLag.receipt.toString()} — checking how far behind the network data is…`
+            : settleLag.seen < settleLag.receipt
+              ? `Network data at block ${settleLag.seen.toString()} · tx confirmed at block ${settleLag.receipt.toString()} · ${(settleLag.receipt - settleLag.seen).toString()} blocks behind`
+              : `Network data at block ${settleLag.seen.toString()} · tx confirmed at block ${settleLag.receipt.toString()} · caught up`}
+        </p>
+      )}
       {error && (
         <div className="error trade-error">
           <span>{error}</span>
