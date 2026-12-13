@@ -126,10 +126,10 @@ export default function TokenDetail({
   // once the token is known, and names the not-found case honestly).
   useEffect(() => {
     document.title = launch
-      ? `$${launch.symbol || launch.name} · ${launch.name || 'Unnamed token'} — GiveLaunch`
+      ? `$${launch.symbol || launch.name} · ${launch.name || 'Unnamed token'} — Giverun Launchpad`
       : notFound
-        ? 'Token not found — GiveLaunch'
-        : 'Token — GiveLaunch'
+        ? 'Token not found — Giverun Launchpad'
+        : 'Token — Giverun Launchpad'
   }, [launch, notFound])
 
   if (loading) {

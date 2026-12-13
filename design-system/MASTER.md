@@ -1,4 +1,4 @@
-# GiveLaunch — Design System (Master)
+# Giverun Launchpad — Design System (Master)
 
 Source of truth for every page of the launchpad. Read this file before
 writing UI code; if a page genuinely deviates, record the deviation in
@@ -6,7 +6,7 @@ a `design-system/<page>.md` override (deviations only — never restate
 this file). Never silently overwrite this Master: if a new brief
 conflicts with a decision recorded here, ask the user first.
 
-- Product: GiveLaunch — Ammora SDK token launchpad + trading
+- Product: Giverun Launchpad — Ammora SDK token launchpad + trading
   terminal on GIWA Sepolia (testnet).
 - Live: https://givelaunch.vercel.app
 - Repo: https://github.com/koplokoplokoplo/ammora-launchpad
@@ -214,7 +214,7 @@ Rules:
 - Neon gradients, glow/bloom, gradient orbs, purple-pink gradients.
 - Glassmorphism as a default; cream-and-serif; acid-on-black.
 - Emoji as icons. Icons are text/SVG only (this app uses the
-  GiveLaunch icon mark and the live dot).
+  Giverun icon mark and the live dot).
 - Hover-only interactions; instant 0ms state changes with no feedback.
 - Horizontal-scroll strips for data the user must see (stats, chips).
 - Sticky/fixed panels inside content sections (only the topbar sticks).

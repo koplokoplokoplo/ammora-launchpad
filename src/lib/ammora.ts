@@ -1,5 +1,5 @@
 /**
- * GiveLaunch — Ammora SDK helpers (GIWA Sepolia, chain 91342).
+ * Giverun Launchpad — Ammora SDK helpers (GIWA Sepolia, chain 91342).
  *
  * All addresses come from the SDK's built-in deployment catalog
  * (giwaSepoliaAutoRouteDeployment, slot v4-auto-route-20260917) — nothing

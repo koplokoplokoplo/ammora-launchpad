@@ -527,7 +527,7 @@ export default function TradePanel({
   // Tell the header wallet bar to reload its balances now instead of
   // waiting for its 30s tick.
   const notifyBalancesChanged = () => {
-    window.dispatchEvent(new Event('givelaunch:refresh-balances'))
+    window.dispatchEvent(new Event('giverun:refresh-balances'))
   }
 
   // Quiet re-quote after a settled trade: set the fresh quote on

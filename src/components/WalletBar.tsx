@@ -60,11 +60,11 @@ export default function WalletBar({
     // instead of waiting for the 30s tick (GIWA reads lag for
     // several blocks after a receipt).
     const onRefresh = () => void load()
-    window.addEventListener('givelaunch:refresh-balances', onRefresh)
+    window.addEventListener('giverun:refresh-balances', onRefresh)
     return () => {
       cancelled = true
       window.clearInterval(t)
-      window.removeEventListener('givelaunch:refresh-balances', onRefresh)
+      window.removeEventListener('giverun:refresh-balances', onRefresh)
     }
   }, [wallet])
 

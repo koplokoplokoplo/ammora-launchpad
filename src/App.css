@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------ */
-/* GiveLaunch — dark DEX theme                                         */
+/* Giverun Launchpad — dark DEX theme                                         */
 /* One accent (maroon); neutral dark surfaces; readable at 390px+.     */
 /* ------------------------------------------------------------------ */
 
@@ -50,7 +50,7 @@
   text-decoration: none;
 }
 
-/* The brand mark is the GiveLaunch icon image (public/favicon.svg),
+/* The brand mark is the Giverun icon image (public/favicon.svg),
    not a text letter: an <img> keeps the mark identical in the header
    and in the browser tab. */
 .brand-mark {

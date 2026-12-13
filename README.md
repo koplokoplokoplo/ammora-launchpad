@@ -1,4 +1,4 @@
-# GiveLaunch
+# Giverun Launchpad
 
 Live: https://givelaunch.vercel.app
 

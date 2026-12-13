@@ -45,7 +45,7 @@ export default function App() {
   // native anchor scroll has nothing to land on yet.
   useEffect(() => {
     if (detailToken) return
-    document.title = 'GiveLaunch — Ammora SDK on GIWA Sepolia'
+    document.title = 'Giverun Launchpad — Ammora SDK on GIWA Sepolia'
     if (hash === '#explore' || hash === '#launch' || hash === '#trade') {
       document.getElementById(hash.slice(1))?.scrollIntoView()
     }
@@ -60,9 +60,9 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <a href="#explore" className="brand-link" aria-label="GiveLaunch — back to explore">
+          <a href="#explore" className="brand-link" aria-label="Giverun Launchpad — back to explore">
             <img className="brand-mark" src="/favicon.svg" alt="" width={34} height={34} />
-            <span className="brand-name">GiveLaunch</span>
+            <span className="brand-name">Giverun Launchpad</span>
           </a>
           <span className="chain-badge">GIWA Sepolia · 91342</span>
         </div>
