@@ -272,10 +272,11 @@
 }
 
 .trd-root .trd-controls .side-toggle button:last-child.active {
-  /* Darker red: white on --danger (#f87171) is only 2.77:1, failing
-     even the 3:1 large-text bar; white on --danger-strong is 4.83:1. */
-  background: var(--danger-strong);
-  color: var(--on-danger);
+  /* Sell is neutral/ghost: only Buy is the maroon primary action.
+     The old red fill is gone — the side is carried by the label,
+     and the active state is a quiet surface, not a second accent. */
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .trd-root .trd-controls label {

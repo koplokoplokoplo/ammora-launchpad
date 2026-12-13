@@ -4,16 +4,22 @@
 
   /* ---- Layer 1 — Primitives (raw palette). Components never reference
      these directly; the semantic tokens below alias them. ---- */
-  --teal-200: #99f6e4;
-  --teal-300: #5eead4;
-  --teal-400: #2dd4bf;
-  --teal-500: #14b8a6;
-  --emerald-400: #34d399;
+  --maroon-200: #f2c4c4;
+  --maroon-300: #e59a9a;
+  --maroon-400: #d96a6a;
+  --maroon-450: #dd5c5c;
+  --maroon-500: #c14b4b;
+  --maroon-600: #9c3434;
+  --maroon-700: #7a2828;
+  --maroon-800: #571d1d;
   --red-200: #fecaca;
   --red-400: #f87171;
   --red-600: #dc2626;
   --amber-200: #fde68a;
   --amber-400: #fbbf24;
+  /* Green survives ONLY for the tx-success box (--success): it is a
+     genuine success semantic, not a theme color. Nothing else in the
+     theme uses green. */
   --green-100: #dcfce7;
   --green-200: #bbf7d0;
   --green-400: #4ade80;
@@ -21,14 +27,14 @@
   --slate-400: #94a3b8;
   --white: #ffffff;
   /* Accent alphas, named by opacity. */
-  --accent-a02: rgba(45, 212, 191, 0.02);
-  --accent-a06: rgba(45, 212, 191, 0.06);
-  --accent-a28: rgba(45, 212, 191, 0.28);
-  --accent-a40: rgba(45, 212, 191, 0.4);
-  --accent-a45: rgba(45, 212, 191, 0.45);
+  --accent-a02: rgba(217, 106, 106, 0.02);
+  --accent-a06: rgba(217, 106, 106, 0.06);
+  --accent-a28: rgba(217, 106, 106, 0.28);
+  --accent-a40: rgba(217, 106, 106, 0.4);
+  --accent-a45: rgba(217, 106, 106, 0.45);
 
   /* ---- Layer 2 — Semantic (purpose aliases). This is what components
-     use. Dark DEX palette — one accent (teal), everything else neutral. ---- */
+     use. Dark DEX palette — one accent (maroon), everything else neutral. ---- */
   --bg: #0a0e14;
   --bg-elevated: #0e141d;
   --surface: #111927;
@@ -42,11 +48,16 @@
      surface (4.84:1 on --surface, 5.32:1 on --bg). The old #66788d
      only reached 3.89:1 and failed WCAG AA for small labels. */
   --muted-2: #7488a0;
-  --accent: var(--teal-400);
-  --accent-strong: var(--teal-500);
-  --accent-ink: #052e2a;
-  --accent-dim: rgba(45, 212, 191, 0.12);
-  --accent-border: rgba(45, 212, 191, 0.35);
+  /* Maroon accent, measured (WCAG AA, 4.5:1): --accent on --bg is
+     5.73:1; --accent-ink on --accent is 5.34:1 and on --accent-strong
+     4.95:1, so the dark button text clears 4.5:1 across the whole
+     primary-button gradient (whose strong end is --maroon-450, not the
+     darker --maroon-500, for exactly this reason). */
+  --accent: var(--maroon-400);
+  --accent-strong: var(--maroon-450);
+  --accent-ink: #2e0a0a;
+  --accent-dim: rgba(217, 106, 106, 0.12);
+  --accent-border: rgba(217, 106, 106, 0.35);
   --danger: var(--red-400);
   /* Darker red used where white text sits on a red background (Sell
      toggle): white on #f87171 is only 2.77:1; on #dc2626 it is 4.83:1. */
@@ -60,7 +71,7 @@
   --info-dim: rgba(122, 162, 247, 0.12);
   /* Text-on-tint colors (labels inside tinted boxes). */
   --text-danger: var(--red-200);
-  --text-accent-soft: var(--teal-200);
+  --text-accent-soft: var(--maroon-200);
   --text-success: var(--green-200);
   --text-success-strong: var(--green-100);
   --text-warn: var(--amber-200);
@@ -75,7 +86,7 @@
   --shadow-1: 0 8px 24px rgba(0, 0, 0, 0.28);
   --shadow-2: 0 12px 32px rgba(0, 0, 0, 0.55);
   --shadow-3: 0 10px 32px rgba(0, 0, 0, 0.35);
-  --glow-accent: rgba(45, 212, 191, 0.1);
+  --glow-accent: rgba(217, 106, 106, 0.1);
   --topbar-bg: rgba(10, 14, 20, 0.88);
 
   /* Type scale — display size clamps so the hero stays big on desktop

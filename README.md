@@ -1,4 +1,6 @@
-# Ammora Launchpad
+# GiveLaunch
+
+Live: https://givelaunch.vercel.app
 
 A launchpad built with the [Ammora SDK](https://docs.ammora.org/#launchpad-builder)
 (`@ammora-protocol/sdk` v0.3.9) on **GIWA Sepolia** testnet (chain ID 91342).
@@ -10,6 +12,12 @@ Built for the Ammora Season 2 Builder mission.
 ## What it does
 
 - **Token explorer** — lists tokens launched through the Ammora V4 factory.
+- **Token detail** — one page per token (`#/token/<address>`, shareable):
+  price, supply, reserves, market cap, graduation progress, creator and
+  contract addresses, bonding-curve chart, stats, recent trades, and the
+  trade panel for active curves. Honest about what is not available: no
+  launch date (the factory stores no timestamp), no holder list, no full
+  trade history beyond the scanned range.
 - **Launch Studio** — create a token and launch it on an Ammora launch curve,
   with a cost preview before you sign.
 - **Buy / Sell** — trade a launched token against its curve, with a quote
@@ -49,3 +57,4 @@ npm run dev
 ## Deploy
 
 The production build outputs to `docs/` and is served by GitHub Pages.
+Pushes to `main` also deploy to Vercel at https://givelaunch.vercel.app.

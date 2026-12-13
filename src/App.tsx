@@ -1,13 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Explorer, { formatPrice, formatWeth, statusLabel } from './components/Explorer'
 import type { FeaturedLaunch } from './components/Explorer'
 import LaunchStudio from './components/LaunchStudio'
+import TokenDetail from './components/TokenDetail'
 import TradePanel from './components/TradePanel'
 import WalletBar from './components/WalletBar'
 import type { WalletState } from './components/WalletBar'
 import type { LaunchInfo } from './lib/ammora'
 import { DEPLOYMENT, FACTORY, REGISTRY, WETH, explorerAddress } from './lib/ammora'
 import './App.css'
+
+/** Minimal hash routing for the token detail page: #/token/<address>.
+ * The app otherwise uses plain anchor sections (#explore / #launch /
+ * #trade), which are NOT routes — only #/token/... switches the view.
+ * Plain <a href="#/token/..."> links make detail URLs shareable, and
+ * the back button works via the native hashchange event. */
+function useTokenRoute(): { token: string | null; hash: string } {
+  const [hash, setHash] = useState(() => window.location.hash)
+  useEffect(() => {
+    const onChange = () => setHash(window.location.hash)
+    window.addEventListener('hashchange', onChange)
+    return () => window.removeEventListener('hashchange', onChange)
+  }, [])
+  const m = hash.match(/^#\/token\/([^/]+)$/)
+  return { token: m ? m[1] : null, hash }
+}
 
 export default function App() {
   const [wallet, setWallet] = useState<WalletState | null>(null)
@@ -20,6 +37,19 @@ export default function App() {
   // Top launch (highest market cap among active), reported by Explorer —
   // the hero shows it in the right column so the hero fills the width.
   const [featured, setFeatured] = useState<FeaturedLaunch | null>(null)
+  const { token: detailToken, hash } = useTokenRoute()
+
+  // Home view: keep the default tab title (the detail page sets its
+  // own per-token title), and scroll to an anchor section when coming
+  // back from the detail page — the sections remount, so the browser's
+  // native anchor scroll has nothing to land on yet.
+  useEffect(() => {
+    if (detailToken) return
+    document.title = 'GiveLaunch — Ammora SDK on GIWA Sepolia'
+    if (hash === '#explore' || hash === '#launch' || hash === '#trade') {
+      document.getElementById(hash.slice(1))?.scrollIntoView()
+    }
+  }, [detailToken, hash])
 
   const tradeLaunch = (launch: LaunchInfo) => {
     setSelected(launch)
@@ -30,8 +60,10 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark">G</span>
-          <span className="brand-name">Giverun Launchpad</span>
+          <a href="#explore" className="brand-link" aria-label="GiveLaunch — back to explore">
+            <img className="brand-mark" src="/favicon.svg" alt="" width={34} height={34} />
+            <span className="brand-name">GiveLaunch</span>
+          </a>
           <span className="chain-badge">GIWA Sepolia · 91342</span>
         </div>
         <nav className="topnav">
@@ -60,7 +92,11 @@ export default function App() {
       </div>
 
       <main>
-        <section className="hero">
+        {detailToken ? (
+          <TokenDetail address={detailToken} wallet={wallet} />
+        ) : (
+          <>
+            <section className="hero">
           <div className="hero-copy">
             <p className="hero-eyebrow">Ammora · GIWA Sepolia testnet</p>
             <h1>
@@ -181,6 +217,8 @@ export default function App() {
         />
         <LaunchStudio wallet={wallet} />
         <TradePanel wallet={wallet} selected={selected} />
+          </>
+        )}
       </main>
 
       <footer className="footer">

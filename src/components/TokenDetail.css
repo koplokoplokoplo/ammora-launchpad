@@ -1,0 +1,118 @@
+/* ---------------- Token detail (#/token/<address>) ---------------- */
+/* Modeled on the jokes launchpad's JokeDetail: a dedicated page per
+   token with the same honest labels about what is and is not
+   available on-chain. Uses the shared .card / .status / .btn classes
+   plus the detail-specific bits below. */
+
+.detail-panel {
+  margin-top: 20px;
+}
+
+.back-link {
+  display: inline-block;
+  font-weight: 600;
+  font-size: 0.95rem;
+  margin-bottom: 14px;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.detail-name {
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.detail-symbol {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.detail-refresh {
+  margin-left: auto;
+}
+
+/* Stats definition list: label above value, two columns on desktop. */
+.detail-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px 20px;
+  margin: 18px 0 0;
+}
+
+.detail-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.detail-stats dt {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.detail-stats dd {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-stats dd a {
+  font-weight: 600;
+}
+
+.detail-sub {
+  display: block;
+  margin-top: 2px;
+}
+
+.small {
+  font-size: 0.82rem;
+}
+
+/* Loading skeleton: three gray bars, like the jokes detail page. */
+.detail-skeleton {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.skeleton-line {
+  height: 16px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.skeleton-line--wide {
+  width: 70%;
+}
+
+.skeleton-line--short {
+  width: 40%;
+}
+
+.not-found h1 {
+  margin: 0 0 10px;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.not-found .btn {
+  margin-top: 6px;
+}

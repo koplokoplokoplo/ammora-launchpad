@@ -1,5 +1,5 @@
 /**
- * Giverun Launchpad — Ammora SDK helpers (GIWA Sepolia, chain 91342).
+ * GiveLaunch — Ammora SDK helpers (GIWA Sepolia, chain 91342).
  *
  * All addresses come from the SDK's built-in deployment catalog
  * (giwaSepoliaAutoRouteDeployment, slot v4-auto-route-20260917) — nothing
@@ -957,6 +957,35 @@ export async function findLaunchBlockForToken(
     if (hit) return hit.blockNumber
   }
   return null
+}
+
+/**
+ * Full LaunchInfo for one token, by address — the token detail view's
+ * loader. Finds the launch block (same backwards scan as
+ * findLaunchBlockForToken), re-reads that block's factory logs for the
+ * token's own LaunchCreated event, and enriches it the same way the
+ * Explorer's slow path does. Returns null when the address never
+ * launched through this factory (or the address is not a token at
+ * all). A token launched long ago costs one backwards scan, same as
+ * the Trade tab's load-by-address path.
+ */
+export async function fetchLaunchByToken(
+  token: Address,
+  client: PublicClient = getPublicClient(),
+): Promise<LaunchInfo | null> {
+  const block = await findLaunchBlockForToken(token)
+  if (block === null) return null
+  const logs = (await client.getLogs({
+    address: FACTORY,
+    event: launchCreatedEvent,
+    fromBlock: block,
+    toBlock: block,
+  })) as unknown as LaunchLog[]
+  const hit = logs.find(
+    (l) => l.args.token?.toLowerCase() === token.toLowerCase(),
+  )
+  if (!hit) return null
+  return enrichLaunchSequential(client, hit)
 }
 
 export async function getCurveState(

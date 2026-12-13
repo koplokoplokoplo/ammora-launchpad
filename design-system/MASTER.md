@@ -1,4 +1,4 @@
-# Giverun Launchpad — Design System (Master)
+# GiveLaunch — Design System (Master)
 
 Source of truth for every page of the launchpad. Read this file before
 writing UI code; if a page genuinely deviates, record the deviation in
@@ -6,7 +6,7 @@ a `design-system/<page>.md` override (deviations only — never restate
 this file). Never silently overwrite this Master: if a new brief
 conflicts with a decision recorded here, ask the user first.
 
-- Product: Giverun Launchpad — Ammora SDK token launchpad + trading
+- Product: GiveLaunch — Ammora SDK token launchpad + trading
   terminal on GIWA Sepolia (testnet).
 - Live: https://givelaunch.vercel.app
 - Repo: https://github.com/koplokoplokoplo/ammora-launchpad
@@ -31,16 +31,26 @@ Page order, top to bottom (single-page app, anchor sections):
    curve."), subline, two actions (Launch a token / Explore launches),
    live stats strip (Launches / Active / Graduated from on-chain data).
 4. **Explore** — token cards: name + status badge, big mono price,
-   market-cap tile, graduation progress bar, Buy button.
-5. **Launch Studio** — two-column form (one column on mobile), cost
+   market-cap tile, graduation progress bar, Buy button. The token
+   name links to its detail page.
+5. **Token detail** (`#/token/<address>`, shareable hash route) — one
+   page per token: name/symbol + status badge, stats table (price,
+   supply, reserves, market cap, graduation, creator, token/curve
+   addresses, launch block + tx), bonding-curve chart, stats strip,
+   recent trades, and the trade panel for active curves. Loading
+   skeleton, not-found state (bad address / never launched here),
+   retry, per-token tab title. Honest labels for what is unavailable:
+   no launch date (no timestamp on-chain), no holder list, no full
+   trade history beyond the scanned range.
+6. **Launch Studio** — two-column form (one column on mobile), cost
    preview, wrap-ETH helper.
-6. **Trade** — trading terminal, single column on every viewport, in
+7. **Trade** — trading terminal, single column on every viewport, in
    this order: token loader row → zero-WETH alert → price chart
-   (centerpiece, teal frame) → stats strip → **Place order panel** →
+   (centerpiece, maroon frame) → stats strip → **Place order panel** →
    recent trades. The order panel sits in normal document flow below
    the chart; it is never beside the chart, never sticky, never
    overlapping. See "Decisions" for why.
-7. **Footer** — SDK/viem versions, deployment slot, links.
+8. **Footer** — SDK/viem versions, deployment slot, links.
 
 Primary action placement: Buy / Wrap & Buy is always the full-width
 primary button at the bottom of the Place order panel; on Explore
@@ -49,7 +59,7 @@ cards it is the right-most action button.
 ## Style
 
 One family only: **dark terminal**. Dense data, mono numerals,
-hairline borders, flat surfaces, one teal accent. No glassmorphism,
+hairline borders, flat surfaces, one maroon accent. No glassmorphism,
 no neon glow, no gradients except the two deliberate ones below
 (hero headline text, primary-button fill). Mixing in another family
 is the fastest way this UI turns generic — do not.
@@ -64,20 +74,20 @@ Four to six named roles (all values live as tokens in `src/index.css`):
 | Surface | `--surface` / `--surface-2` | `#111927` / `#182234` | Cards, panels, chips |
 | Text | `--text` | `#e6edf3` | Primary text |
 | Muted text | `--muted` / `--muted-2` | `#93a1b3` / `#7488a0` | Secondary text, labels |
-| Accent (CTA) | `--accent` | `#2dd4bf` (teal-400) | The one accent: links, primary actions, live states |
-| Danger / Warn / Success / Info | `--danger` `#f87171`, `--warn` `#fbbf24`, `--success` `#4ade80`, `--info` `#7aa2f7` | Status, errors, Sell toggle |
+| Accent (CTA) | `--accent` | `#d96a6a` (maroon-400) | The one accent: links, primary actions, live states |
+| Danger / Warn / Success / Info | `--danger` `#f87171`, `--warn` `#fbbf24`, `--success` `#4ade80`, `--info` `#7aa2f7` | Status and errors. Green (`--success`) is used ONLY for the transaction-success box — it is a success semantic, not a theme color. Sell is neutral, not red. |
 
 Contrast, measured (WCAG AA, body text needs 4.5:1, large text 3:1):
 
 - Text on background 16.37:1; on surface 14.91:1.
 - Muted on background 7.36:1; muted-2 on surface 4.84:1 (lightened
   from `#66788d`, which only reached 3.89:1 and failed AA).
-- Accent on background 10.39:1; accent-ink `#052e2a` on accent 7.89:1
-  (primary-button text).
+- Accent on background 5.73:1; accent-ink `#2e0a0a` on accent 5.34:1
+  (primary-button text — and 4.95:1 on `--accent-strong`, so the ink
+  clears 4.5:1 across the whole button gradient).
 - Danger/warn/success/info text on background: 6.99–11.59:1.
-- Sell toggle: white on `--danger-strong` `#dc2626` is 4.83:1. White
-  on the lighter `--danger` was only 2.77:1 and failed even the 3:1
-  large-text bar — never use `--danger` as a button background.
+- Sell toggle: neutral surface, no red fill — Buy is the only maroon
+  primary; the side is carried by the label, not a second accent.
 
 ## Typography
 
@@ -99,7 +109,7 @@ One coherent set, nothing decorative:
 
 - Radius: 9px controls, 10–12px boxes, 14–16px cards, 999px pills/bars.
 - Shadows: `--shadow-1/2/3` (black, 0.28 / 0.55 / 0.35 alpha).
-  One teal glow only: the chart panel frame (`--accent-a06` ring +
+  One maroon glow only: the chart panel frame (`--accent-a06` ring +
   `--shadow-3`) and the brand mark.
 - Hover: border-color shift on cards, surface-2 fill on ghost buttons.
   No lift except Explorer cards (`translateY(-1px)`).
@@ -119,10 +129,11 @@ Three layers, in `src/index.css` (`:root`):
 Primitive (raw values) → Semantic (purpose aliases) → Component
 ```
 
-- **Primitive:** `--teal-200/300/400/500`, `--red-200/400/600`,
-  `--amber-200/400`, `--green-100/200/400`, `--blue-300`,
-  `--slate-400`, `--white`, accent alphas (`--accent-a02/a06/a28/
-  a40/a45`). Raw values live ONLY here.
+- **Primitive:** `--maroon-200/300/400/450/500/600/700/800`,
+  `--red-200/400/600`, `--amber-200/400`, `--green-100/200/400`
+  (green exists ONLY for the `--success` tx-success box),
+  `--blue-300`, `--slate-400`, `--white`, accent alphas
+  (`--accent-a02/a06/a28/a40/a45`). Raw values live ONLY here.
 - **Semantic:** `--bg`, `--surface`, `--text`, `--muted`, `--accent`,
   `--danger`, `--warn`, `--success`, `--info`, `--text-danger`,
   `--text-accent-soft`, `--text-success`, `--text-warn`,
@@ -149,9 +160,10 @@ Rules:
 - **Cards:** `--surface` bg, `--border`, radius 16px, padding 20px
   (16px on mobile). Card heads: h2 + right-aligned meta, wrapping.
 - **Buttons:** base `.btn` is >=44px tall (11px vertical padding).
-  Primary: teal gradient fill, `--accent-ink` text. Ghost: transparent
+  Primary: maroon gradient fill, `--accent-ink` text. Ghost: transparent
   with `--border-strong`. Disabled: 0.45 opacity, `not-allowed`.
   Trade Buy/Sell buttons: full width, 16px padding, 1.12rem/800.
+  Buy active is the maroon primary; Sell active is a neutral surface.
 - **Chips:** pill, 44px min-height on Trade; active state is
   `--accent-dim` bg + `--accent-border` + `--accent` text.
 - **Stat tiles:** `--bg-elevated` bg, label 0.75rem/700/uppercase/
@@ -160,7 +172,7 @@ Rules:
 - **Status badges:** pill, tinted bg + matching text + `--*-border`.
   Meaning is never color alone: every badge also carries text
   (Active / Ready / Graduated).
-- **Chart:** teal-framed panel, head with LIVE dot + symbol pill,
+- **Chart:** maroon-framed panel, head with LIVE dot + symbol pill,
   empty state is a dashed box with instructions, never blank.
 - **Errors / steps / success:** one short human line, never a raw
   error dump. Raw detail lives inside a collapsed `<details>`.
@@ -201,8 +213,8 @@ Rules:
 
 - Neon gradients, glow/bloom, gradient orbs, purple-pink gradients.
 - Glassmorphism as a default; cream-and-serif; acid-on-black.
-- Emoji as icons. Icons are text/SVG only (this app uses none
-  beyond the "G" brand mark and the live dot).
+- Emoji as icons. Icons are text/SVG only (this app uses the
+  GiveLaunch icon mark and the live dot).
 - Hover-only interactions; instant 0ms state changes with no feedback.
 - Horizontal-scroll strips for data the user must see (stats, chips).
 - Sticky/fixed panels inside content sections (only the topbar sticks).
@@ -210,8 +222,9 @@ Rules:
   a new attempt; notifications with no dismiss.
 - Generic AI-SaaS styling: purple gradients, centered hero with three
   feature cards, "AI-powered" copy.
-- A second accent color. Teal is the accent; red/amber/green/blue are
-  status colors, not accents.
+- A second accent color. Maroon is the accent; red/amber/blue are
+  status colors, not accents. Green is not a theme color at all — it
+  survives only in the transaction-success box.
 - Body text under 12px; gray-on-gray; raw hex in components.
 
 ## Decisions (why things are the way they are)
@@ -237,6 +250,24 @@ Rules:
   and the raw error stayed forever. Now: step cleared on failure,
   one human line, raw detail collapsed, dismiss ×, auto-clear on
   input change.
+- **Maroon, not green (2026-12-13).** The user asked for maroon
+  ("aku suka merah maron") — the whole accent system moved from teal
+  to a maroon ramp (`--maroon-200` `#f2c4c4` → `--maroon-800`
+  `#571d1d`, accent `--maroon-400` `#d96a6a`, strong `--maroon-450`
+  `#dd5c5c`, ink `#2e0a0a`), measured to the same WCAG AA bar. Green
+  survives only in the transaction-success box; the Active badge and
+  the price-up stat moved to maroon tints, and the Sell toggle went
+  neutral (Buy is the only maroon primary). The icon is an original
+  maroon "G" with a launch rocket (public/favicon.svg).
+- **Token detail page (2026-12-13).** Modeled on the jokes
+  launchpad's JokeDetail: a shareable `#/token/<address>` hash route
+  (the app has no router), loading skeleton, not-found state, retry,
+  per-token title, and the same honesty labels about unavailable
+  data. The launch is loaded by address via a new
+  `fetchLaunchByToken` in ammora.ts (find launch block → re-read that
+  block's factory logs → enrich); chart/stats/trades reuse the
+  existing PriceChart / TokenStats / RecentTrades, and active curves
+  get the TradePanel.
 
 ## Pre-delivery checklist (run before calling UI work done)
 

@@ -31,9 +31,10 @@ const short = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`
  * priceScaledFromSqrt in ammora.ts). For graduated curves the
  * sqrtPrice is frozen at migration, so the last trade price (fetched
  * lazily, see lastPrices) is used instead. Null when no price is
- * known — never invent one.
+ * known — never invent one. Exported: the token detail view shows
+ * the same price from the same source.
  */
-function priceScaled(
+export function priceScaled(
   l: LaunchInfo,
   lastPrices: Record<string, number>,
 ): bigint | null {
@@ -46,8 +47,9 @@ function priceScaled(
   return null
 }
 
-/** Market cap in WETH wei: price × totalSupply. Null when unknown. */
-function mcapWei(
+/** Market cap in WETH wei: price × totalSupply. Null when unknown.
+ *  Exported: the token detail view shows the same market cap. */
+export function mcapWei(
   l: LaunchInfo,
   totalSupply: bigint | null | undefined,
   lastPrices: Record<string, number>,
@@ -62,8 +64,9 @@ function mcapWei(
  *  raised at graduation — its quoteReserve is 0 after migration, so
  *  a reserve/threshold ratio would wrongly read "0 / threshold".
  *  Null when the threshold is unknown — the caller then shows
- *  reserves with no progress % rather than inventing one. */
-function graduation(
+ *  reserves with no progress % rather than inventing one. Exported:
+ *  the token detail view shows the same graduation progress. */
+export function graduation(
   l: LaunchInfo,
 ): { pct: number; threshold: bigint; graduated: boolean } | null {
   if (l.status === 3) {
@@ -436,8 +439,10 @@ export default function Explorer({
             <li key={l.token} className="xpl-card">
               <div className="xpl-top">
                 <span className="xpl-id">
-                  <span className="xpl-name">{l.name || 'Unnamed token'}</span>
-                  {l.symbol && <span className="xpl-symbol">${l.symbol}</span>}
+                  <a className="xpl-name-link" href={`#/token/${l.token}`}>
+                    <span className="xpl-name">{l.name || 'Unnamed token'}</span>
+                    {l.symbol && <span className="xpl-symbol">${l.symbol}</span>}
+                  </a>
                   <span className="xpl-config">Config #{l.configId.toString()}</span>
                 </span>
                 <span className={`xpl-badge xpl-badge-${l.status}`}>
@@ -515,6 +520,9 @@ export default function Explorer({
               </span>
 
               <div className="xpl-actions">
+                <a className="btn btn-ghost xpl-details" href={`#/token/${l.token}`}>
+                  Details
+                </a>
                 <button
                   className="btn btn-ghost xpl-refresh"
                   onClick={() => void refreshOne(l)}

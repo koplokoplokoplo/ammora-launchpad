@@ -1,6 +1,6 @@
 /* ------------------------------------------------------------------ */
-/* Giverun Launchpad — dark DEX theme                                  */
-/* One accent (teal); neutral dark surfaces; readable at 390px+.       */
+/* GiveLaunch — dark DEX theme                                         */
+/* One accent (maroon); neutral dark surfaces; readable at 390px+.     */
 /* ------------------------------------------------------------------ */
 
 .app {
@@ -37,18 +37,28 @@
   min-width: 0;
 }
 
-.brand-mark {
-  display: inline-flex;
+/* The brand is a link home (Explore); it looks like plain brand text. */
+.brand-link {
+  display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.brand-link:hover {
+  text-decoration: none;
+}
+
+/* The brand mark is the GiveLaunch icon image (public/favicon.svg),
+   not a text letter: an <img> keeps the mark identical in the header
+   and in the browser tab. */
+.brand-mark {
   flex: 0 0 auto;
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
-  color: var(--accent-ink);
-  font-weight: 800;
-  font-size: 1.15rem;
+  display: block;
   box-shadow:
     0 0 0 1px var(--accent-a40),
     0 4px 16px var(--accent-a28);
@@ -258,7 +268,7 @@
 }
 
 .hero-grad {
-  background: linear-gradient(92deg, var(--accent) 0%, var(--teal-300) 45%, var(--emerald-400) 100%);
+  background: linear-gradient(92deg, var(--accent) 0%, var(--maroon-300) 45%, var(--maroon-200) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -643,7 +653,7 @@ main section[id] {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--teal-300), var(--accent));
+  background: linear-gradient(135deg, var(--maroon-300), var(--accent));
 }
 
 .btn-ghost {
@@ -796,10 +806,11 @@ main section[id] {
   white-space: nowrap;
 }
 
+/* Active = a live state, not a success — maroon accent tints, not green. */
 .status-1 {
-  background: var(--success-dim);
-  color: var(--success);
-  border-color: var(--success-border);
+  background: var(--accent-dim);
+  color: var(--accent);
+  border-color: var(--accent-border);
 }
 
 .status-2 {
@@ -1147,8 +1158,11 @@ main section[id] {
   overflow-wrap: anywhere;
 }
 
+/* Up = maroon accent, down = danger red; the +/- sign in the text
+   carries the direction, color only reinforces it. Green is not a
+   theme color (it survives only in the tx-success box). */
 .stat-pos {
-  color: var(--success);
+  color: var(--accent);
 }
 
 .stat-neg {

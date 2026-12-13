@@ -135,6 +135,23 @@
   flex-wrap: wrap;
 }
 
+/* The token name is the link to its detail page (#/token/<address>).
+   It reads as a name, not a blue link: only the hover underline gives
+   it away, like the jokes board's joke titles. */
+.xpl-name-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+  color: var(--text);
+}
+
+.xpl-name-link:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+}
+
 .xpl-name {
   font-weight: 800;
   font-size: 1.15rem;
@@ -161,10 +178,11 @@
   white-space: nowrap;
 }
 
+/* Active = a live state, not a success — maroon accent tints, not green. */
 .xpl-badge-1 {
-  background: var(--success-dim);
-  color: var(--success);
-  border-color: var(--success-border);
+  background: var(--accent-dim);
+  color: var(--accent);
+  border-color: var(--accent-border);
 }
 
 .xpl-badge-2 {
@@ -327,6 +345,16 @@
   flex: 0 0 auto;
   min-height: 48px;
   padding: 10px 16px;
+}
+
+/* Details is a link styled as a ghost button, same height as Refresh. */
+.xpl-details {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 10px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .xpl-buy {
